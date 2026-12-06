@@ -133,6 +133,7 @@ export class SimulationBridgeSession {
   private cameraChild: ChildProcess | null = null;
   private cameraBuffer: Buffer = Buffer.alloc(0);
   private cameraFrame: CameraFrame | null = null;
+  private imageryAttribution: string | null = null;
   private readonly cameraListeners = new Set<CameraListener>();
   private readonly maxRunDurationMs: number;
   private readonly customCleanupContainers?: ((containers: readonly string[]) => Promise<boolean>) | undefined;
@@ -254,6 +255,7 @@ export class SimulationBridgeSession {
       available: frameAgeMs !== null && frameAgeMs <= SIMULATION_MAX_SAMPLE_AGE_MS,
       frameSeq: frame?.seq ?? 0,
       frameAgeMs,
+      ...(this.imageryAttribution !== null ? { imagery: { attribution: this.imageryAttribution } } : {}),
     };
   }
 
@@ -415,6 +417,7 @@ export class SimulationBridgeSession {
     this.lineBuffer = "";
     this.stopCameraFeed();
     this.cameraFrame = null;
+    this.imageryAttribution = null;
 
     this.recordEvent("Simulation run initialized");
 
@@ -442,6 +445,7 @@ export class SimulationBridgeSession {
       String(Math.round(this.maxRunDurationMs / 1000)),
     ];
     if (this.dockerMode) args.push("--docker", "--engine", this.engine);
+    if (this.hasCamera() && route && process.env.SIMULATION_SCENERY === "real") args.push("--scenery", "real");
     if (route) {
       args.push("--alt", String(route.plannedAltitudeM));
       if (route.speedMs) args.push("--speed", String(route.speedMs));
@@ -688,6 +692,13 @@ export class SimulationBridgeSession {
       }
       case "route": {
         if (Array.isArray(message.waypoints)) {
+          this.incrementSeq();
+        }
+        break;
+      }
+      case "scenery": {
+        if (message.kind === "imagery" && typeof message.attribution === "string") {
+          this.imageryAttribution = message.attribution.slice(0, 200);
           this.incrementSeq();
         }
         break;

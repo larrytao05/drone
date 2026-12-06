@@ -128,6 +128,8 @@ export const simulationCameraStatusSchema = z.strictObject({
   available: z.boolean(),
   frameSeq: z.number().int().nonnegative(),
   frameAgeMs: z.number().finite().nonnegative().nullable(),
+  /** Present when the world shows satellite imagery of the route's location instead of blocks. */
+  imagery: z.strictObject({ attribution: z.string().max(200) }).optional(),
 });
 export type SimulationCameraStatus = z.infer<typeof simulationCameraStatusSchema>;
 
