@@ -608,6 +608,34 @@ describe("simulation-bridge", () => {
     expect(await engineArgs("gazebo")).toEqual(["--engine", "gazebo"]);
   });
 
+  it("asks for real scenery only when the server opts in, whatever SIM_SCENERY says", async () => {
+    const sceneryArgs = async (engine: "sih" | "gazebo", optIn?: string): Promise<string[]> => {
+      const previous = process.env.SIMULATION_SCENERY;
+      if (optIn === undefined) delete process.env.SIMULATION_SCENERY;
+      else process.env.SIMULATION_SCENERY = optIn;
+      try {
+        let capturedArgs: string[] = [];
+        const session = new SimulationBridgeSession({
+          spawnRunner: (_cmd, args) => {
+            capturedArgs = args;
+            return createMockChildProcess().child;
+          },
+          cleanupContainers: async () => true,
+          engine,
+        });
+        expect((await session.start()).ok).toBe(true);
+        const index = capturedArgs.indexOf("--scenery");
+        return index < 0 ? [] : capturedArgs.slice(index, index + 2);
+      } finally {
+        if (previous === undefined) delete process.env.SIMULATION_SCENERY;
+        else process.env.SIMULATION_SCENERY = previous;
+      }
+    };
+    expect(await sceneryArgs("gazebo")).toEqual(["--scenery", "blocks"]);
+    expect(await sceneryArgs("gazebo", "real")).toEqual(["--scenery", "real"]);
+    expect(await sceneryArgs("sih", "real")).toEqual([]);
+  });
+
   it("tracks active leg, handles completed phase, and coordinates teardown", async () => {
     const { child, stdoutStream } = createMockChildProcess();
     let capturedArgs: string[] = [];

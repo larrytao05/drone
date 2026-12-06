@@ -1,5 +1,6 @@
 """Unit tests for real-location scenery: tile planning, fetching, the world file and fallback."""
 
+import http.client
 import io
 import tempfile
 import unittest
@@ -58,6 +59,7 @@ class TestScenerySource(unittest.TestCase):
             {},
             {"SIM_SCENERY_TILE_URL": "http://tiles.example/{z}/{x}/{y}"},
             {"SIM_SCENERY_TILE_URL": "https://tiles.example/{z}/{x}"},
+            {"SIM_SCENERY_TILE_URL": "https://[tiles.example/{z}/{x}/{y}"},
             {"MAPTILER_API_KEY": "k", "SIM_SCENERY_ZOOM": "many"},
             {"MAPTILER_API_KEY": "k", "SIM_SCENERY_ZOOM": "30"},
         ):
@@ -126,6 +128,7 @@ class TestFetchTiles(unittest.TestCase):
         failures = (
             urllib.error.HTTPError("https://tiles.example/?key=secret-key", 403, "Forbidden", None, None),  # type: ignore[arg-type]
             urllib.error.URLError("https://tiles.example/?key=secret-key unreachable"),
+            http.client.IncompleteRead(b"https://tiles.example/?key=secret-key"),
         )
         for failure in failures:
             with tempfile.TemporaryDirectory() as directory, mock.patch.object(sim_gazebo_scenery.urllib.request, "urlopen", side_effect=failure):

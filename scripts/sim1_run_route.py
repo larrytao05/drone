@@ -71,7 +71,7 @@ try:
         validate_safe_address,
     )
     from scripts.sim1_interactive import run_sim1_interactive
-    from scripts.sim_gazebo_world import WORLD_NAME, build_route_world_sdf
+    from scripts.sim_gazebo_world import DEFAULT_HOME, WORLD_NAME, build_route_world_sdf
     from scripts.sim_gazebo_scenery import CONTAINER_SCENERY_DIR, SceneryError, fetch_tiles, plan_tiles, scenery_source, tile_visual
     from scripts.sim_camera_pointing import parse_camera_framing
 except ImportError:
@@ -99,7 +99,7 @@ except ImportError:
         validate_safe_address,
     )
     from sim1_interactive import run_sim1_interactive
-    from sim_gazebo_world import WORLD_NAME, build_route_world_sdf
+    from sim_gazebo_world import DEFAULT_HOME, WORLD_NAME, build_route_world_sdf
     from sim_gazebo_scenery import CONTAINER_SCENERY_DIR, SceneryError, fetch_tiles, plan_tiles, scenery_source, tile_visual
     from sim_camera_pointing import parse_camera_framing
 
@@ -351,10 +351,8 @@ def write_gazebo_world(args: Any, directory: Path) -> tuple[Path, Optional[Path]
     scenery_dir: Optional[Path] = None
     if getattr(args, "scenery", "blocks") == "real":
         try:
-            if home is None:
-                raise SceneryError("Real scenery needs a route.")
             source = scenery_source()
-            tiles = plan_tiles(home, source.zoom)
+            tiles = plan_tiles(home if home is not None else DEFAULT_HOME, source.zoom)
             scenery_dir = directory / "scenery"
             scenery_dir.mkdir(mode=0o755)
             fetch_tiles(source, tiles, scenery_dir)

@@ -7,6 +7,7 @@ the simulator starts, so the simulator containers stay without network access.
 
 from __future__ import annotations
 
+import http.client
 import math
 import os
 import urllib.error
@@ -67,8 +68,12 @@ def scenery_source(env: Optional[Mapping[str, str]] = None) -> ScenerySource:
             raise SceneryError("Real scenery needs MAPTILER_API_KEY or SIM_SCENERY_TILE_URL.")
         template = MAPTILER_TILE_URL.replace("{key}", quote(key, safe=""))
         attribution = MAPTILER_ATTRIBUTION
-    parts = urlsplit(template)
-    if parts.scheme != "https" or not parts.hostname:
+    try:
+        parts = urlsplit(template)
+        valid = parts.scheme == "https" and bool(parts.hostname)
+    except ValueError:
+        valid = False
+    if not valid:
         raise SceneryError("The scenery tile URL must be an https URL.")
     if any(token not in template for token in ("{z}", "{x}", "{y}")):
         raise SceneryError("The scenery tile URL must contain {z}, {x} and {y}.")
@@ -133,7 +138,7 @@ def _fetch_tile(url_template: str, tile: Tile, directory: Path) -> None:
             data = response.read(MAX_TILE_BYTES + 1)
     except urllib.error.HTTPError as exc:
         raise SceneryError(f"The imagery provider answered HTTP {exc.code}.") from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         raise SceneryError("The imagery provider could not be reached.") from None
     if len(data) > MAX_TILE_BYTES:
         raise SceneryError("An imagery tile was larger than expected.")

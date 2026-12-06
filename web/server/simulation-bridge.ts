@@ -445,7 +445,8 @@ export class SimulationBridgeSession {
       String(Math.round(this.maxRunDurationMs / 1000)),
     ];
     if (this.dockerMode) args.push("--docker", "--engine", this.engine);
-    if (this.hasCamera() && route && process.env.SIMULATION_SCENERY === "real") args.push("--scenery", "real");
+    // Always explicit, so an inherited SIM_SCENERY cannot send route locations to an imagery provider.
+    if (this.hasCamera()) args.push("--scenery", process.env.SIMULATION_SCENERY === "real" ? "real" : "blocks");
     if (route) {
       args.push("--alt", String(route.plannedAltitudeM));
       if (route.speedMs) args.push("--speed", String(route.speedMs));
