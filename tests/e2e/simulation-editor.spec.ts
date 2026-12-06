@@ -223,6 +223,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
 
     // Step 10: Explicit Resume and resumed motion eastward along Leg 2
     await recoveredResumeBtn.click();
+    await expect(recoveredPanel).toContainText('Explicit resume commanded');
     await expect(recoveredPanel).toContainText('Route motion resumed', { timeout: 20_000 });
     await expect(recoveredPanel.getByRole('heading', { level: 2 })).toHaveText('Running');
 
@@ -237,6 +238,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
       timeout: 50_000,
     });
     await expect(recoveredPanel).toContainText('Reached final waypoint. Ready for teardown.');
+    await expect(recoveredPanel).toContainText('Advanced to leg 3');
     await expect(recoveredPanel.locator('dt:has-text("Active leg") + dd')).toContainText(/Final waypoint reached/i);
     await expect(follow).toContainText('Final waypoint reached');
     await expect(recoveredEndBtn).toBeEnabled();

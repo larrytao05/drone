@@ -371,6 +371,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
             (9.9, -0.2),
             (9.6, -0.1),
             (9.5, 0.0),  # settled at 9.5m (delta -1.0m)
+            (9.5, 0.79),  # brief velocity spike without a position excursion
             (9.5, 0.0),
             (9.5, 0.0),
         ]
@@ -497,7 +498,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
 
     async def test_genuine_unintended_high_speed_after_hold_fails(self) -> None:
         """
-        Verify that active propulsion (speed > 0.75 m/s) without explicit resume
+        Verify that sustained speed > 0.75 m/s without explicit resume
         is detected and rejected.
         """
         mock_stdin = io.StringIO()
