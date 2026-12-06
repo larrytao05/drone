@@ -239,18 +239,23 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
   const runId = simulation.runId ?? '';
   useEffect(() => {
     const controller = new AbortController();
-    let frameUrl: string | null = null;
+    let frameUrls: string[] = [];
     readSensorStream(`/api/simulation/camera?runId=${encodeURIComponent(runId)}`, controller.signal, jpeg => {
       const image = imageRef.current;
       if (!image) return;
-      const previous = frameUrl;
-      frameUrl = URL.createObjectURL(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
-      image.src = frameUrl;
-      if (previous) URL.revokeObjectURL(previous);
+      // The frame on screen stays valid until the next one has loaded, for export.
+      const next = URL.createObjectURL(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
+      frameUrls.push(next);
+      image.onload = () => {
+        for (const url of frameUrls) if (url !== next) URL.revokeObjectURL(url);
+        frameUrls = [next];
+        setLoaded(true);
+      };
+      image.src = next;
     }).catch(() => {});
     return () => {
       controller.abort();
-      if (frameUrl) URL.revokeObjectURL(frameUrl);
+      for (const url of frameUrls) URL.revokeObjectURL(url);
     };
   }, [runId]);
 
@@ -286,7 +291,7 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
         : hasFrame ? 'Sensor video stale. Showing the last frame.' : 'Waiting for the first sensor frame.'}</p>
       <div className={styles.frame}>
         <img ref={imageRef} width={sensorWidth} height={sensorHeight} alt="Simulated camera sensor video"
-          onLoad={() => setLoaded(true)} />
+          style={{ visibility: loaded ? 'visible' : 'hidden' }} />
       </div>
       <div className={styles.controls}>
         <button type="button" disabled={!hasFrame} onClick={capture}>Download PNG</button>
