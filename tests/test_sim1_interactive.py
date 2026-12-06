@@ -371,7 +371,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
             (9.9, -0.2),
             (9.6, -0.1),
             (9.5, 0.0),  # settled at 9.5m (delta -1.0m)
-            (9.5, 0.79),  # brief velocity spike without a position excursion
+            (9.5, 0.79),  # brief along-leg velocity spike without a position excursion
             (9.5, 0.0),
             (9.5, 0.0),
         ]
@@ -391,7 +391,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
                 curr_idx = min(step, len(profile) - 1)
                 vn = profile[curr_idx][1]
                 step += 1
-                yield SimpleNamespace(north_m_s=vn, east_m_s=0.0, down_m_s=0.0)
+                yield SimpleNamespace(north_m_s=vn, east_m_s=0.83 if curr_idx >= 16 else 0.0, down_m_s=0.0)
             return vel_stream()
 
         mock_drone.core = SimpleNamespace(connection_state=conn_stream)
@@ -408,7 +408,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
                         "udpin://127.0.0.1:14540",
                         startup_timeout=1.0,
                         motion_timeout=5.0,
-                        max_runtime=6.0,
+                        max_runtime=7.0,
                     )
                 self.assertIn("maximum bounded lifetime", str(ctx.exception))
 
@@ -498,7 +498,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
 
     async def test_genuine_unintended_high_speed_after_hold_fails(self) -> None:
         """
-        Verify that sustained speed > 0.75 m/s without explicit resume
+        Verify that sustained along-leg speed > 0.75 m/s without explicit resume
         is detected and rejected.
         """
         mock_stdin = io.StringIO()

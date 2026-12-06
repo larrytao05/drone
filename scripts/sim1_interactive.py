@@ -365,12 +365,13 @@ async def run_sim1_interactive(
                 forward_progress_delta = sample["progress_m"] - held_progress
                 backward_drift = held_initial_progress - sample["progress_m"]
 
-                if speed_3d <= 0.75:
+                along_leg_speed = abs(sample["leg_speed_m_s"])
+                if along_leg_speed <= 0.75 and speed_3d <= 1.0:
                     hold_speed_exceeded_since = None
                 elif hold_speed_exceeded_since is None:
                     hold_speed_exceeded_since = last_telemetry_time
 
-                # A brief loiter correction can spike reported speed without route movement.
+                # Loiter corrections can be faster across the leg than along it.
                 sustained_speed = (
                     hold_speed_exceeded_since is not None
                     and last_telemetry_time - hold_speed_exceeded_since >= 1.0
