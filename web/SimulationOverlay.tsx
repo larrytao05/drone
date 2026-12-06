@@ -20,7 +20,7 @@ export function SimulationOverlay({
   mapStatus,
 }: SimulationOverlayProps) {
   const routeCoords = getRouteCoordinates(geometry);
-  const blockedLabel = getBlockedSegmentLabel(routeCoords.length);
+  const blockedLabel = getBlockedSegmentLabel(routeCoords.length, simulation.blockedLeg);
 
   return (
     <div className={styles.simMapOverlay} aria-label="Simulation map overlay">

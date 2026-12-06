@@ -40,6 +40,8 @@ The managed local browser suites include fake-endpoint assistant journeys and ma
 
 ## Full simulator verification
 
+The editor’s **Simulation** tab shows the planned waypoint-to-waypoint legs before launch. During a PX4 run it shows completed and upcoming legs, the current leg’s telemetry progress, and any hold or blockage.
+
 With Docker running, a MapTiler key in `.env.local`, and `OPENROUTER_API_KEY` in your shell environment, run:
 
 ```sh

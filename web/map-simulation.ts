@@ -1,4 +1,5 @@
 import type { Coordinate } from '@drone/mission-planner';
+import type { SimulationLegProgress } from '../src/simulation-contract';
 import type { MapGeometry } from './map-geometry';
 import { normaliseMapCoordinate, splitSegmentAtAntimeridian } from './map-geometry';
 import type { SimulationState } from './simulation';
@@ -55,14 +56,17 @@ export function getRouteCoordinates(geometry: MapGeometry): readonly Coordinate[
   return DEFAULT_FIXTURE_COORDS;
 }
 
-export function getBlockedSegmentIndices(pointCount: number): { startIndex: number; endIndex: number } {
+export function getBlockedSegmentIndices(pointCount: number, blockedLeg?: SimulationLegProgress | null): { startIndex: number; endIndex: number } {
+  if (blockedLeg?.fromWaypointIndex !== undefined && blockedLeg.toWaypointIndex !== undefined) {
+    return { startIndex: blockedLeg.fromWaypointIndex, endIndex: blockedLeg.toWaypointIndex };
+  }
   const startIndex = pointCount === 2 ? 0 : 1;
   const endIndex = startIndex + 1;
   return { startIndex, endIndex };
 }
 
-export function getBlockedSegmentLabel(pointCount: number): string {
-  const { startIndex, endIndex } = getBlockedSegmentIndices(pointCount);
+export function getBlockedSegmentLabel(pointCount: number, blockedLeg?: SimulationLegProgress | null): string {
+  const { startIndex, endIndex } = getBlockedSegmentIndices(pointCount, blockedLeg);
   return `WP ${startIndex + 1} to WP ${endIndex + 1}`;
 }
 
@@ -262,19 +266,10 @@ export function createMapSimulation(resources: SimulationResources, initialView:
 
     // Blocked segment
     if (sim.blocked) {
-      let startIndex: number;
-      let endIndex: number;
-      if (sim.blockedLeg?.fromWaypointIndex !== undefined && sim.blockedLeg?.toWaypointIndex !== undefined) {
-        startIndex = sim.blockedLeg.fromWaypointIndex;
-        endIndex = sim.blockedLeg.toWaypointIndex;
-      } else {
-        const indices = getBlockedSegmentIndices(routeCoords.length);
-        startIndex = indices.startIndex;
-        endIndex = indices.endIndex;
-      }
+      const { startIndex, endIndex } = getBlockedSegmentIndices(routeCoords.length, sim.blockedLeg);
       const wpStart = routeCoords[startIndex] ?? DEFAULT_FIXTURE_COORDS[0]!;
       const wpEnd = routeCoords[endIndex] ?? DEFAULT_FIXTURE_COORDS[1]!;
-      const labelText = `Blocked segment · WP ${startIndex + 1} to WP ${endIndex + 1}`;
+      const labelText = `Blocked segment · ${getBlockedSegmentLabel(routeCoords.length, sim.blockedLeg)}`;
       const midCoord = interpolateRouteCoordinate([wpStart, wpEnd], 0.5);
 
       const data = blockedLineData(wpStart, wpEnd);

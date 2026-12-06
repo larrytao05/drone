@@ -136,7 +136,7 @@ export function MissionEditor() {
   const simulation = useSyncExternalStore(simClient.subscribe, simClient.getState, simClient.getState);
   const simulationRef = useRef(simulation);
   simulationRef.current = simulation;
-  const [simValidationError, setSimValidationError] = useState<string | null>(null);
+  const [simValidationError, setSimValidationError] = useState<{ draft: MissionDraft; message: string } | null>(null);
 
   const simActive = isSimulationEditLocked(simulation);
 
@@ -191,7 +191,7 @@ export function MissionEditor() {
     if (simClient.isBridgeAvailable()) {
       const validation = validateEditorRouteForSimulation(sess.editor.draft, currentAnalysis);
       if (!validation.ok) {
-        setSimValidationError(validation.error);
+        setSimValidationError({ draft: sess.editor.draft, message: validation.error });
         return;
       }
       await simClient.start(snapshot, validation.route);
@@ -592,11 +592,12 @@ export function MissionEditor() {
         {tab === 'simulation' ? (
           <aside className={styles.inspector} aria-label="Simulation inspector" role="region">
             <SimulationPanel
+              calculatedWaypointCount={analysis.route.kind === 'calculated' ? analysis.route.waypoints.length : 0}
               draftSummary={draftSummary}
               onSimAction={handleSimAction}
               onStart={handleStart}
               simulation={simulation}
-              validationError={simValidationError}
+              validationError={simValidationError?.draft === state.draft ? simValidationError.message : null}
               modeBadge={simulation.mode === 'live' || simClient.isBridgeAvailable() ? 'Isolated PX4 simulator' : undefined}
             />
           </aside>

@@ -163,6 +163,7 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
     const panel = screen.getByRole('region', { name: 'Simulation inspector' });
     expect(panel.textContent).toContain('Isolated PX4 simulator');
     expect(panel.textContent).toContain('Ready to simulate');
+    expect(within(panel).queryByRole('list', { name: 'Mission legs' })).toBeNull();
   });
 
   it('validates editor route before launch and rejects unsupported input with a clear error', async () => {
@@ -198,6 +199,11 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
 
     const startBtn = screen.getByRole('button', { name: 'Start simulation' });
+    const plan = screen.getByRole('list', { name: 'Mission legs' });
+    expect(within(plan).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'Leg 1 (WP 1 → WP 2)Planned',
+      'Leg 2 (WP 2 → WP 3)Planned',
+    ]);
     fireEvent.click(startBtn);
 
     await waitFor(() => {
@@ -226,12 +232,17 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
       holdConfirmed: true,
       fresh: true,
       cleanupCompleted: false,
+      activeLeg: {
+        stage: 'leg', legIndex: 1, fromWaypointIndex: 1, toWaypointIndex: 2,
+        legProgressM: 15, legTotalDistanceM: 40,
+      },
       route: {
         name: 'Recovered Flight',
         plannedAltitudeM: 10,
         waypoints: [
           { latitudeDeg: 47.398043, longitudeDeg: 8.545594, altitudeM: 10 },
           { latitudeDeg: 47.398043, longitudeDeg: 8.545994, altitudeM: 10 },
+          { latitudeDeg: 47.397743, longitudeDeg: 8.545994, altitudeM: 10 },
         ],
       },
       telemetry: {
@@ -267,6 +278,10 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
     expect(panel.textContent).toContain('0.1 m/s');
     expect(panel.textContent).toContain('10.0 m');
     expect(panel.textContent).toContain('Assistant recommendation');
+    const legs = within(within(panel).getByRole('list', { name: 'Mission legs' })).getAllByRole('listitem');
+    expect(legs[0]?.textContent).toContain('Completed');
+    expect(legs[1]?.textContent).toContain('Holding · 38%');
+    expect(legs[1]?.getAttribute('aria-current')).toBe('step');
 
     const resumeBtn = within(panel).getByRole('button', { name: 'Resume' });
     expect(resumeBtn.hasAttribute('disabled')).toBe(false);

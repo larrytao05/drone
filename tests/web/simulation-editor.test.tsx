@@ -910,7 +910,8 @@ describe('pass 3 regressions: route snapshot isolation, history retention, and r
     expect(status.textContent).toContain('35 m planned altitude');
     expect(status.textContent).toContain('2 waypoints');
 
-    const eventList = within(status).getByRole('list');
+    const previousRun = within(status).getByRole('group', { name: 'Previous run' });
+    const eventList = within(previousRun).getByRole('list');
     const items = within(eventList).getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toEqual([
       'Simulation started',
