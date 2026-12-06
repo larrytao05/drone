@@ -234,6 +234,15 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
   const hasFrame = loaded && (camera?.frameSeq ?? 0) > 0;
   const live = hasFrame && camera?.available === true;
 
+  // Chrome keeps a multipart image request open after the element is removed.
+  const runId = simulation.runId ?? '';
+  useEffect(() => {
+    const image = imageRef.current;
+    if (!image) return;
+    image.src = `/api/simulation/camera?runId=${encodeURIComponent(runId)}`;
+    return () => { image.removeAttribute('src'); };
+  }, [runId]);
+
   function capture() {
     const image = imageRef.current;
     if (!image || !hasFrame) return;
@@ -266,7 +275,6 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
         : hasFrame ? 'Sensor video stale. Showing the last frame.' : 'Waiting for the first sensor frame.'}</p>
       <div className={styles.frame}>
         <img ref={imageRef} width={sensorWidth} height={sensorHeight} alt="Simulated camera sensor video"
-          src={`/api/simulation/camera?runId=${encodeURIComponent(simulation.runId ?? '')}`}
           onLoad={() => setLoaded(true)} />
       </div>
       <div className={styles.controls}>
