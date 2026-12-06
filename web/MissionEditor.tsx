@@ -138,9 +138,12 @@ export function MissionEditor() {
   const simulation = useSyncExternalStore(simClient.subscribe, simClient.getState, simClient.getState);
   const simulationRef = useRef(simulation);
   simulationRef.current = simulation;
-  const [simValidationError, setSimValidationError] = useState<string | null>(null);
+  const [simValidationError, setSimValidationError] = useState<{ draft: MissionDraft; message: string } | null>(null);
+  const launchedSnapshot = useRef<RouteSnapshot | null>(null);
 
   const simActive = isSimulationEditLocked(simulation);
+  const recoveredRoute = simActive && simulation.mode === 'live' && simulation.runId
+    && simulation.snapshot !== launchedSnapshot.current ? simulation.snapshot?.geometry : undefined;
   const canShowCameraPreview = tab === 'edit' && !simActive;
 
   useEffect(() => {
@@ -194,9 +197,10 @@ export function MissionEditor() {
     if (simClient.isBridgeAvailable()) {
       const validation = validateEditorRouteForSimulation(sess.editor.draft, currentAnalysis);
       if (!validation.ok) {
-        setSimValidationError(validation.error);
+        setSimValidationError({ draft: sess.editor.draft, message: validation.error });
         return;
       }
+      launchedSnapshot.current = snapshot;
       await simClient.start(snapshot, validation.route);
       setTab('simulation');
     } else {
@@ -561,6 +565,7 @@ export function MissionEditor() {
               <MissionMap
                 cameraFocus={importFocus}
                 onCameraFocusHandled={consumeImportFocus}
+                recoveredRoute={recoveredRoute}
                 geometry={simActive && simulation.snapshot?.geometry ? simulation.snapshot.geometry : geometry}
                 onSourceAction={(action: MapSourceAction) => dispatch(action)}
                 simulationView={simulationView}
@@ -605,11 +610,12 @@ export function MissionEditor() {
         {tab === 'simulation' ? (
           <aside className={styles.inspector} aria-label="Simulation inspector" role="region">
             <SimulationPanel
+              calculatedWaypointCount={analysis.route.kind === 'calculated' ? analysis.route.waypoints.length : 0}
               draftSummary={draftSummary}
               onSimAction={handleSimAction}
               onStart={handleStart}
               simulation={simulation}
-              validationError={simValidationError}
+              validationError={simValidationError?.draft === state.draft ? simValidationError.message : null}
               modeBadge={simulation.mode === 'live' || simClient.isBridgeAvailable() ? 'Isolated PX4 simulator' : undefined}
             />
           </aside>

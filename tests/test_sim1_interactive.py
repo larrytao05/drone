@@ -367,6 +367,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
             (10.5, 0.2), # sample 2
             (10.5, 0.2), # sample 3
             (10.5, 0.2), # sample 4 -> hold confirmed (initial=10.5m)
+            (10.4, 0.77), # velocity estimate disagrees with the small change in position
             (10.2, -0.2),
             (9.9, -0.2),
             (9.6, -0.1),
@@ -497,8 +498,8 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
 
     async def test_genuine_unintended_high_speed_after_hold_fails(self) -> None:
         """
-        Verify that active propulsion (speed > 0.75 m/s) without explicit resume
-        is detected and rejected.
+        Verify that high speed corroborated by displacement without explicit resume
+        is rejected even within the hold drift and forward progress bounds.
         """
         mock_stdin = io.StringIO()
 
@@ -530,8 +531,8 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
             (10.0, 0.2), # sample 3
             (10.0, 0.2), # sample 4 -> hold confirmed
             (9.5, -0.1),
-            (9.5, 0.85), # speed surge > 0.75 m/s
-            (9.5, 0.85),
+            (9.9, 0.85), # both the reported velocity and position change exceed 0.75 m/s
+            (10.3, 0.85),
         ]
 
         step = 0
@@ -569,6 +570,7 @@ class TestInteractiveRunnerBehavior(unittest.IsolatedAsyncioTestCase):
                         max_runtime=10.0,
                     )
                 self.assertIn("Simulator moved after hold without explicit resume", str(ctx.exception))
+                self.assertIn("position-derived speed", str(ctx.exception))
 
     async def test_excessive_backward_drift_after_hold_fails(self) -> None:
         """

@@ -47,6 +47,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+.simLegs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.78rem;
+}
+
+.simLegs li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.2rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.4rem;
+}
+
+.simLegs li[aria-current='step'] {
+  border-radius: 0.35rem;
+  background: var(--surface-subtle);
+  font-weight: 650;
+}
+
 .simActions {
   display: flex;
   gap: 0.5rem;

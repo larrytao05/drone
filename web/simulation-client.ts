@@ -490,17 +490,14 @@ export function createSimulationClient(options: SimulationClientOptions = {}) {
       : { action: 'start' };
 
     setState({
-      ...state,
+      ...createSimulationState(),
       phase: 'starting',
       mode: 'live',
       snapshot,
-      fresh: true,
-      blocked: false,
       holdRequested: false,
       holdConfirmed: false,
       cleanupCompleted: false,
       ownershipChecking: false,
-      advisory: false,
       events: [{ tick: 1, label: 'Simulation run initialized' }],
       error: null,
       telemetry: null,

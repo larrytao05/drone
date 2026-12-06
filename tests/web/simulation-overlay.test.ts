@@ -104,6 +104,12 @@ describe('simulation overlay projection and geometry', () => {
     expect(getBlockedSegmentLabel(4)).toBe('WP 2 to WP 3');
   });
 
+  it('uses the reported blockage rather than the fixture default for a live run', () => {
+    const blockedLeg = { stage: 'leg', legIndex: 2, fromWaypointIndex: 2, toWaypointIndex: 3 } as const;
+    expect(getBlockedSegmentIndices(4, blockedLeg)).toEqual({ startIndex: 2, endIndex: 3 });
+    expect(getBlockedSegmentLabel(4, blockedLeg)).toBe('WP 3 to WP 4');
+  });
+
   it('splits blocked segment across antimeridian into multiple GeoJSON LineStrings', () => {
     const normal = blockedLineData(
       { latitudeDeg: 37.7, longitudeDeg: -122.4 },

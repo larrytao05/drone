@@ -21,6 +21,7 @@ import styles from './SimulationPanel.module.css';
 
 type SimulationPanelProps = Readonly<{
   simulation: SimulationState;
+  calculatedWaypointCount: number;
   draftSummary: RouteSummary;
   onStart: () => void;
   onSimAction: Dispatch<SimulationAction>;
@@ -28,8 +29,51 @@ type SimulationPanelProps = Readonly<{
   modeBadge?: string | undefined;
 }>;
 
+function MissionLegs({
+  waypointCount,
+  simulation,
+}: Readonly<{ waypointCount: number; simulation?: SimulationState }>) {
+  const legCount = waypointCount - 1;
+  if (legCount < 1) return null;
+
+  const active = simulation?.activeLeg;
+  const activeIndex = active?.stage === 'leg' ? active.legIndex : undefined;
+  const completed = active?.stage === 'completed' || simulation?.phase === 'completed';
+  const distance = active?.legTotalDistanceM;
+  const travelled = active?.legProgressM;
+  const progress = simulation?.fresh && distance !== undefined && distance > 0 && travelled !== undefined
+    ? `${Math.round(Math.min(1, Math.max(0, travelled / distance)) * 100)}%`
+    : null;
+
+  return (
+    <div>
+      <h3>{legCount} mission {legCount === 1 ? 'leg' : 'legs'}</h3>
+      <ol aria-label="Mission legs" className={styles.simLegs} role="list">
+        {Array.from({ length: legCount }, (_, index) => {
+          const current = !completed && index === activeIndex;
+          let status = simulation ? 'Pending' : 'Planned';
+          if (completed || (activeIndex !== undefined && index < activeIndex)) status = 'Completed';
+          else if (simulation?.blocked && simulation.blockedLeg?.legIndex === index) status = 'Blocked';
+          else if (current) {
+            if (!simulation?.fresh) status = 'Last reported';
+            else if (simulation.phase === 'holding') status = 'Holding';
+            else status = 'In progress';
+          }
+          return (
+            <li aria-current={current ? 'step' : undefined} key={index}>
+              <span>Leg {index + 1} (WP {index + 1} → WP {index + 2})</span>
+              <span>{status}{current && progress ? ` · ${progress}` : ''}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 export function SimulationPanel({
   simulation,
+  calculatedWaypointCount,
   draftSummary,
   onStart,
   onSimAction,
@@ -60,6 +104,7 @@ export function SimulationPanel({
           <p className={styles.simMeta}>
             {draftSummary.waypointCount} waypoints · {draftSummary.plannedAltitudeM} m planned altitude
           </p>
+          <MissionLegs waypointCount={calculatedWaypointCount} />
         </div>
         {validationError && (
           <p className={styles.simError} role="alert">
@@ -145,6 +190,10 @@ export function SimulationPanel({
           End simulation
         </button>
       </div>
+
+      {simulation.mode === 'live' && (
+        <MissionLegs waypointCount={simulation.snapshot?.waypointCount ?? 0} simulation={simulation} />
+      )}
 
       <div className={styles.simEvents}>
         <h3>Run events</h3>
