@@ -8,6 +8,7 @@ import type { DraftAnalysis } from './mission-input';
 import { createShotScrubber, createShotTimeline, previewSpeedMs, verticalFovDeg, type ShotPose } from './planned-shot';
 import type { createPlannedShotScene } from './planned-shot-scene';
 import { formatLegDisplay, type SimulationState } from './simulation';
+import { readSensorStream } from './sensor-stream';
 import styles from './PlannedShotPreview.module.css';
 
 type Calculated = Extract<DraftAnalysis['route'], { kind: 'calculated' }>;
@@ -234,13 +235,23 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
   const hasFrame = loaded && (camera?.frameSeq ?? 0) > 0;
   const live = hasFrame && camera?.available === true;
 
-  // Chrome keeps a multipart image request open after the element is removed.
+  // The stream is read with fetch so that leaving Sensor aborts the request.
   const runId = simulation.runId ?? '';
   useEffect(() => {
-    const image = imageRef.current;
-    if (!image) return;
-    image.src = `/api/simulation/camera?runId=${encodeURIComponent(runId)}`;
-    return () => { image.removeAttribute('src'); };
+    const controller = new AbortController();
+    let frameUrl: string | null = null;
+    readSensorStream(`/api/simulation/camera?runId=${encodeURIComponent(runId)}`, controller.signal, jpeg => {
+      const image = imageRef.current;
+      if (!image) return;
+      const previous = frameUrl;
+      frameUrl = URL.createObjectURL(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
+      image.src = frameUrl;
+      if (previous) URL.revokeObjectURL(previous);
+    }).catch(() => {});
+    return () => {
+      controller.abort();
+      if (frameUrl) URL.revokeObjectURL(frameUrl);
+    };
   }, [runId]);
 
   function capture() {
