@@ -29,6 +29,7 @@ try:
     from scripts.sim1_shared import (
         MotionTimeoutError,
         SimulatorError,
+        calculate_displacement,
         cleanup_drone,
         emit_interactive,
         read_sample,
@@ -38,6 +39,7 @@ except ImportError:
     from sim1_shared import (
         MotionTimeoutError,
         SimulatorError,
+        calculate_displacement,
         cleanup_drone,
         emit_interactive,
         read_sample,
@@ -152,10 +154,11 @@ async def run_sim1_interactive(
         motion_confirmed = False
         hold_requested = False
         hold_confirmed = False
-        held_north = 0.0
         held_progress = 0.0
         held_initial_progress = 0.0
+        held_position = None
         hold_confirmed_time = 0.0
+        hold_speed_exceeded_since = None
         clearance_emitted = False
         resumed = False
         resume_commanded = False
@@ -333,9 +336,9 @@ async def run_sim1_interactive(
                         stopped_since = now
                     elif now - stopped_since >= 1.0:
                         hold_confirmed = True
-                        held_north = sample["north_progress_m"]
                         held_progress = sample["progress_m"]
                         held_initial_progress = sample["progress_m"]
+                        held_position = (pos.latitude_deg, pos.longitude_deg, pos.relative_altitude_m)
                         hold_confirmed_time = now
                         emit_interactive("hold_confirmed", {"hold_confirmed": True})
                         emit_interactive("phase", {"phase": "holding"})
@@ -352,22 +355,36 @@ async def run_sim1_interactive(
                     emit_interactive("event", {"label": "Telemetry confirmed continued hold for two seconds after clearance"})
 
             # Check hold integrity (no drift without resume)
-            if hold_confirmed and not resumed:
+            if held_position is not None and not resumed:
                 if sample["progress_m"] >= block_boundary:
                     raise MotionTimeoutError(f"Simulator entered blocked segment at {sample['progress_m']:.2f} m.")
 
                 # Settle into steady-state loiter position as braking flare overshoot levels out
-                if sample["progress_m"] < held_progress:
-                    held_progress = sample["progress_m"]
-                    held_north = sample["north_progress_m"]
+                held_progress = min(held_progress, sample["progress_m"])
 
                 forward_progress_delta = sample["progress_m"] - held_progress
                 backward_drift = held_initial_progress - sample["progress_m"]
 
-                if speed_3d > 0.75 or forward_progress_delta > 1.0:
+                along_leg_speed = abs(sample["leg_speed_m_s"])
+                if along_leg_speed <= 0.75 and speed_3d <= 1.0:
+                    hold_speed_exceeded_since = None
+                elif hold_speed_exceeded_since is None:
+                    hold_speed_exceeded_since = last_telemetry_time
+
+                # Loiter corrections can be faster across the leg than along it.
+                sustained_speed = (
+                    hold_speed_exceeded_since is not None
+                    and last_telemetry_time - hold_speed_exceeded_since >= 1.0
+                )
+                if speed_3d > 1.5 or sustained_speed or forward_progress_delta > 1.0:
                     raise MotionTimeoutError(f"Simulator moved after hold without explicit resume (speed {speed_3d:.2f} m/s).")
                 if backward_drift > 2.0:
                     raise MotionTimeoutError(f"Simulator drifted excessively after hold ({backward_drift:.2f} m backward).")
+                _, _, _, displacement = calculate_displacement(
+                    *held_position, pos.latitude_deg, pos.longitude_deg, pos.relative_altitude_m,
+                )
+                if displacement > 3.0:
+                    raise MotionTimeoutError(f"Simulator drifted excessively after hold ({displacement:.2f} m from hold position).")
 
             # 5. Motion after explicit resume
             if resumed and not resumed_motion_confirmed:
