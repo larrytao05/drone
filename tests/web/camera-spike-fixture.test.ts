@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraViews, takeoff } from '../../web/camera-spike-fixture.js';
+import { cameraViews, takeoff } from './camera-spike-fixture.js';
 
 describe('synthetic camera calibration route', () => {
   it('faces the target from southwest, south, and west', () => {
