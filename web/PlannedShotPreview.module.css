@@ -22,7 +22,8 @@
   position: relative;
 }
 
-.frame canvas {
+.frame canvas,
+.frame img {
   display: block;
   width: 100%;
   height: auto;

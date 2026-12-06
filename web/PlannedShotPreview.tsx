@@ -223,25 +223,92 @@ function FollowShotPlayer({ route, simulation, fov, setFov }: { route: Calculate
   );
 }
 
+const sensorWidth = 640;
+const sensorHeight = 360;
+
+function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [captureError, setCaptureError] = useState(false);
+  const camera = simulation.camera;
+  const hasFrame = loaded && (camera?.frameSeq ?? 0) > 0;
+  const live = hasFrame && camera?.available === true;
+
+  function capture() {
+    const image = imageRef.current;
+    if (!image || !hasFrame) return;
+    setCaptureError(false);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth || sensorWidth;
+      canvas.height = image.naturalHeight || sensorHeight;
+      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      canvas.toBlob(blob => {
+        if (!blob) {
+          setCaptureError(true);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'sensor-frame.png';
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, 'image/png');
+    } catch {
+      setCaptureError(true);
+    }
+  }
+
+  return (
+    <>
+      <p role="status">{live ? 'Live sensor video from the simulated camera.'
+        : hasFrame ? 'Sensor video stale. Showing the last frame.' : 'Waiting for the first sensor frame.'}</p>
+      <div className={styles.frame}>
+        <img ref={imageRef} width={sensorWidth} height={sensorHeight} alt="Simulated camera sensor video"
+          src={`/api/simulation/camera?runId=${encodeURIComponent(simulation.runId ?? '')}`}
+          onLoad={() => setLoaded(true)} />
+      </div>
+      <div className={styles.controls}>
+        <button type="button" disabled={!hasFrame} onClick={capture}>Download PNG</button>
+      </div>
+      {captureError && <p role="alert">Could not export the frame.</p>}
+      <p className={styles.readout}>{formatLegDisplay(simulation.activeLeg)} · {simulation.fresh && simulation.telemetry ? `${simulation.telemetry.speedMs.toFixed(1)} m/s` : 'Speed unavailable'}</p>
+      <p className={styles.readout}>{sensorWidth} × {sensorHeight} · 10 Hz · 16:9</p>
+    </>
+  );
+}
+
 export function PlannedShotPreview({ route, simulation }: { route: DraftAnalysis['route']; simulation: SimulationState }) {
-  const [mode, setMode] = useState<'planned' | 'follow'>('planned');
+  const [mode, setMode] = useState<'planned' | 'follow' | 'sensor'>('planned');
   const [fov, setFov] = useState(70);
   const executedRoute = simulation.executedRoute;
   const executedPlan = useMemo(() => executedRoute ? executedShotPlan(executedRoute) : null, [executedRoute]);
   const live = simulation.mode === 'live';
   const active = simulation.runId && !simulation.cleanupCompleted && simulation.phase !== 'ended' && simulation.phase !== 'failed';
-  const following = live && mode === 'follow';
+  const sensorOffered = live && simulation.camera != null;
+  const sensing = sensorOffered && mode === 'sensor';
+  const following = live && (mode === 'follow' || (mode === 'sensor' && !sensorOffered));
+  const title = sensing ? 'Sensor camera feed' : following ? 'PX4 camera preview' : 'Planned camera preview';
   const planned = active && executedPlan ? executedPlan : route;
   return (
-    <section className={styles.preview} id="planned-shot-preview" aria-label={following ? 'PX4 camera preview' : 'Planned camera preview'}>
-      <h2>{following ? 'PX4 camera preview' : 'Planned camera preview'}</h2>
+    <section className={styles.preview} id="planned-shot-preview" aria-label={title}>
+      <h2>{title}</h2>
       {live && (
         <div className={styles.controls} role="group" aria-label="Camera source">
-          <button type="button" aria-pressed={!following} onClick={() => setMode('planned')}>Planned</button>
+          <button type="button" aria-pressed={!following && !sensing} onClick={() => setMode('planned')}>Planned</button>
           <button type="button" aria-pressed={following} onClick={() => setMode('follow')}>Follow</button>
+          {sensorOffered && <button type="button" aria-pressed={sensing} onClick={() => setMode('sensor')}>Sensor</button>}
         </div>
       )}
-      {following ? (
+      {sensing ? (
+        <>
+          <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location; the camera is not yet pointed by the framing.</p>
+          {active
+            ? <SensorFeedPlayer key={simulation.runId} simulation={simulation} />
+            : <p role="status">Start a simulation to see sensor video.</p>}
+        </>
+      ) : following ? (
         <>
           <p>Framing estimate with synthetic scenery. PX4 position, planned heading and gimbal pitch. Not sensor video.</p>
           {active && executedPlan

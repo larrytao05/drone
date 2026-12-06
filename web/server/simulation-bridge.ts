@@ -11,6 +11,7 @@ import {
   simulationLegStageSchema,
   simulationPhaseSchema,
   simulationRouteInputSchema,
+  type SimulationCameraStatus,
   type SimulationCommandRequest,
   type SimulationError,
   type SimulationEvent,
@@ -37,6 +38,16 @@ export type TeardownTimeouts = Readonly<{
 
 export type SimulationEngine = "sih" | "gazebo";
 
+export const CAMERA_FEED_SCRIPT = "/opt/sim/sim_camera_feed.py";
+export const CAMERA_FRAME_MAGIC = "SIMF";
+export const CAMERA_FRAME_HEADER_BYTES = 16;
+export const CAMERA_MAX_FRAME_BYTES = 2 * 1024 * 1024;
+export const CAMERA_MAX_VIEWERS = 4;
+const CAMERA_BOUNDARY = "simframe";
+
+export type CameraFrame = Readonly<{ seq: number; jpeg: Buffer; simTimeMs: number; receivedAt: number }>;
+type CameraListener = (frame: CameraFrame | null) => void;
+
 export type SimulationBridgeOptions = Readonly<{
   spawnRunner?: SpawnRunner;
   repoRoot?: string;
@@ -45,6 +56,8 @@ export type SimulationBridgeOptions = Readonly<{
   dockerMode?: boolean;
   /** Docker simulator engine; defaults to SIMULATION_ENGINE, then PX4 SIH. */
   engine?: SimulationEngine;
+  /** Starts the camera feed process for a Gazebo run; defaults to child_process.spawn. */
+  spawnCameraFeed?: SpawnRunner;
   maxRunDurationMs?: number;
   cleanupContainers?: (containers: readonly string[]) => Promise<boolean>;
   teardownTimeouts?: TeardownTimeouts;
@@ -116,6 +129,11 @@ export class SimulationBridgeSession {
   private readonly now: () => number;
   private readonly dockerMode: boolean;
   private readonly engine: SimulationEngine;
+  private readonly spawnCameraFeed: SpawnRunner;
+  private cameraChild: ChildProcess | null = null;
+  private cameraBuffer: Buffer = Buffer.alloc(0);
+  private cameraFrame: CameraFrame | null = null;
+  private readonly cameraListeners = new Set<CameraListener>();
   private readonly maxRunDurationMs: number;
   private readonly customCleanupContainers?: ((containers: readonly string[]) => Promise<boolean>) | undefined;
   private readonly teardownTimeouts: { termMs: number; killMs: number; hardDeadlineMs: number };
@@ -126,6 +144,7 @@ export class SimulationBridgeSession {
     this.now = options?.now ?? Date.now;
     this.dockerMode = options?.spawnRunner ? (options?.dockerMode ?? true) : true;
     this.engine = options?.engine ?? (process.env.SIMULATION_ENGINE === "gazebo" ? "gazebo" : "sih");
+    this.spawnCameraFeed = options?.spawnCameraFeed ?? spawn;
     this.maxRunDurationMs = options?.maxRunDurationMs ?? 600_000;
     this.customCleanupContainers = options?.cleanupContainers;
     this.teardownTimeouts = {
@@ -218,9 +237,140 @@ export class SimulationBridgeSession {
       telemetry: currentTelemetry,
       activeLeg: this.activeLeg,
       blockedLeg: this.blockedLeg,
+      ...(this.hasCamera() ? { camera: this.buildCameraStatus(now) } : {}),
       events: [...this.events],
       error: this.error ? { ...this.error } : null,
     };
+  }
+
+  private hasCamera(): boolean {
+    return this.dockerMode && this.engine === "gazebo";
+  }
+
+  private buildCameraStatus(now: number): SimulationCameraStatus {
+    const frame = this.cameraFrame;
+    const frameAgeMs = frame ? Math.max(0, now - frame.receivedAt) : null;
+    return {
+      available: frameAgeMs !== null && frameAgeMs <= SIMULATION_MAX_SAMPLE_AGE_MS,
+      frameSeq: frame?.seq ?? 0,
+      frameAgeMs,
+    };
+  }
+
+  /** Starts the feed inside the run's PX4 container; frames arrive over the exec pipe, not a port. */
+  private startCameraFeed(run: ActiveRun): void {
+    if (!this.hasCamera() || this.cameraChild || run.teardownInitiated) return;
+    let child: ChildProcess;
+    try {
+      child = this.spawnCameraFeed(
+        "docker",
+        ["exec", "-i", run.containers[0], "python3", "-u", CAMERA_FEED_SCRIPT,
+          "--max-runtime", String(Math.round(this.maxRunDurationMs / 1000))],
+        { cwd: this.repoRoot, env: process.env, stdio: ["pipe", "pipe", "pipe"] }
+      );
+    } catch {
+      this.recordEvent("Camera feed could not be started");
+      return;
+    }
+    this.cameraChild = child;
+    child.stderr?.resume();
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (this.cameraChild === child && this.activeRun === run) this.consumeCameraData(chunk);
+    });
+    const stopped = () => {
+      if (this.cameraChild !== child) return;
+      this.cameraChild = null;
+      this.cameraBuffer = Buffer.alloc(0);
+      if (this.activeRun === run && !run.teardownInitiated) this.recordEvent("Camera feed stopped");
+    };
+    child.on("error", stopped);
+    child.on("close", stopped);
+  }
+
+  private stopCameraFeed(): void {
+    const child = this.cameraChild;
+    this.cameraChild = null;
+    this.cameraBuffer = Buffer.alloc(0);
+    if (child) {
+      try { child.kill("SIGKILL"); } catch {}
+    }
+    for (const listener of [...this.cameraListeners]) listener(null);
+    this.cameraListeners.clear();
+  }
+
+  public consumeCameraData(chunk: Buffer): void {
+    this.cameraBuffer = this.cameraBuffer.length ? Buffer.concat([this.cameraBuffer, chunk]) : chunk;
+    while (this.cameraBuffer.length >= CAMERA_FRAME_HEADER_BYTES) {
+      const length = this.cameraBuffer.readUInt32BE(4);
+      if (
+        this.cameraBuffer.toString("latin1", 0, 4) !== CAMERA_FRAME_MAGIC ||
+        length === 0 ||
+        length > CAMERA_MAX_FRAME_BYTES
+      ) {
+        this.recordEvent("Camera feed sent an invalid frame and was stopped");
+        this.stopCameraFeed();
+        return;
+      }
+      const end = CAMERA_FRAME_HEADER_BYTES + length;
+      if (this.cameraBuffer.length < end) return;
+      const frame: CameraFrame = {
+        seq: (this.cameraFrame?.seq ?? 0) + 1,
+        jpeg: Buffer.from(this.cameraBuffer.subarray(CAMERA_FRAME_HEADER_BYTES, end)),
+        simTimeMs: Number(this.cameraBuffer.readBigUInt64BE(8)),
+        receivedAt: this.now(),
+      };
+      this.cameraBuffer = this.cameraBuffer.subarray(end);
+      if (frame.seq === 1) this.recordEvent("Camera feed started");
+      this.cameraFrame = frame;
+      for (const listener of this.cameraListeners) listener(frame);
+    }
+  }
+
+  /** Returns an MJPEG stream of the active run's sensor video, or the reason there is none. */
+  public openCameraStream(requestedRunId: string | null): ReadableStream<Uint8Array> | SimulationError {
+    const run = this.activeRun;
+    if (!this.hasCamera()) {
+      return { code: "PREREQUISITE_MISSING", message: "Sensor video requires the Gazebo simulator engine." };
+    }
+    if (!run || !requestedRunId || requestedRunId !== run.runId) {
+      return { code: "WRONG_RUN", message: "Sensor video is only available for the active simulation run." };
+    }
+    if (run.teardownInitiated || run.cleanupCompleted) {
+      return { code: "NOT_RUNNING", message: "The simulation run has ended." };
+    }
+    if (this.cameraListeners.size >= CAMERA_MAX_VIEWERS) {
+      return { code: "ALREADY_RUNNING", message: "Too many sensor video viewers are connected." };
+    }
+    const part = (frame: CameraFrame) => Buffer.concat([
+      Buffer.from(`--${CAMERA_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.jpeg.length}\r\n\r\n`),
+      frame.jpeg,
+      Buffer.from("\r\n"),
+    ]);
+    let listener: CameraListener | null = null;
+    const detach = () => {
+      if (listener) this.cameraListeners.delete(listener);
+      listener = null;
+    };
+    return new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        listener = (frame) => {
+          try {
+            if (frame === null) {
+              detach();
+              controller.close();
+            } else if ((controller.desiredSize ?? 0) > 0) {
+              // A viewer that reads slowly skips frames instead of queueing them.
+              controller.enqueue(part(frame));
+            }
+          } catch {
+            detach();
+          }
+        };
+        this.cameraListeners.add(listener);
+        if (this.cameraFrame) controller.enqueue(part(this.cameraFrame));
+      },
+      cancel: detach,
+    }, { highWaterMark: 2 });
   }
 
   public async start(route?: SimulationRouteInput): Promise<SessionResult> {
@@ -263,6 +413,8 @@ export class SimulationBridgeSession {
     this.blockedLeg = null;
     this.trackedContainers = [...containers];
     this.lineBuffer = "";
+    this.stopCameraFeed();
+    this.cameraFrame = null;
 
     this.recordEvent("Simulation run initialized");
 
@@ -559,6 +711,7 @@ export class SimulationBridgeSession {
             }
           }
           this.trackedContainers = emitted;
+          if (this.activeRun) this.startCameraFeed(this.activeRun);
         }
         break;
       }
@@ -714,6 +867,7 @@ export class SimulationBridgeSession {
   }
 
   private async performRunTeardown(run: ActiveRun): Promise<SessionResult> {
+    this.stopCameraFeed();
     // 1. Process termination: wait for confirmed close, never release on signal alone
     if (run.child && !run.processExited) {
       const childRef = run.child;
@@ -834,6 +988,7 @@ export class SimulationBridgeSession {
 export function createSimulationBridgeHandlers(options?: SimulationBridgeOptions): {
   get: (request: Request) => Promise<Response>;
   post: (request: Request) => Promise<Response>;
+  camera: (request: Request) => Promise<Response>;
   session: SimulationBridgeSession;
 } {
   const session = new SimulationBridgeSession(options);
@@ -928,5 +1083,26 @@ export function createSimulationBridgeHandlers(options?: SimulationBridgeOptions
     }
   }
 
-  return { get, post, session };
+  async function camera(request: Request): Promise<Response> {
+    if (!validateOrigin(request, false)) {
+      return json(403, {
+        ok: false,
+        error: { code: "FORBIDDEN_ORIGIN", message: "Forbidden origin" },
+      });
+    }
+    const stream = session.openCameraStream(new URL(request.url).searchParams.get("runId"));
+    if (!(stream instanceof ReadableStream)) {
+      return json(stream.code === "ALREADY_RUNNING" ? 429 : 404, { ok: false, error: stream });
+    }
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "content-type": `multipart/x-mixed-replace; boundary=${CAMERA_BOUNDARY}`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  return { get, post, camera, session };
 }

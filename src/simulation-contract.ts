@@ -118,6 +118,14 @@ export const simulationRouteInputSchema = z.strictObject({
 });
 export type SimulationRouteInput = z.infer<typeof simulationRouteInputSchema>;
 
+/** Sensor video from a Gazebo run; absent on engines without a simulated camera. */
+export const simulationCameraStatusSchema = z.strictObject({
+  available: z.boolean(),
+  frameSeq: z.number().int().nonnegative(),
+  frameAgeMs: z.number().finite().nonnegative().nullable(),
+});
+export type SimulationCameraStatus = z.infer<typeof simulationCameraStatusSchema>;
+
 export const simulationStatusSchema = z.strictObject({
   runId: z.string().min(1).nullable(),
   seq: z.number().int().nonnegative(),
@@ -131,6 +139,7 @@ export const simulationStatusSchema = z.strictObject({
   telemetry: simulationTelemetrySchema.nullable(),
   activeLeg: simulationLegProgressSchema.nullable().optional(),
   blockedLeg: simulationLegProgressSchema.nullable().optional(),
+  camera: simulationCameraStatusSchema.optional(),
   events: z.array(simulationEventSchema),
   error: simulationErrorSchema.nullable(),
 });
