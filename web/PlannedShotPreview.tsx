@@ -298,6 +298,9 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
       </div>
       {captureError && <p role="alert">Could not export the frame.</p>}
       <p className={styles.readout}>{formatLegDisplay(simulation.activeLeg)} · {simulation.fresh && simulation.telemetry ? `${simulation.telemetry.speedMs.toFixed(1)} m/s` : 'Speed unavailable'}</p>
+      <p className={styles.readout}>{simulation.fresh && simulation.telemetry?.camera
+        ? `Measured heading ${simulation.telemetry.camera.headingDeg.toFixed(0)}° · pitch ${simulation.telemetry.camera.pitchDeg.toFixed(0)}°`
+        : 'Camera pointing unavailable'}</p>
       <p className={styles.readout}>{sensorWidth} × {sensorHeight} · 10 Hz · 16:9</p>
     </>
   );
@@ -327,7 +330,7 @@ export function PlannedShotPreview({ route, simulation }: { route: DraftAnalysis
       )}
       {sensing ? (
         <>
-          <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location; the camera is not yet pointed by the framing.</p>
+          <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location. The gimbal is pointed by the planned framing.</p>
           {active
             ? <SensorFeedPlayer key={simulation.runId} simulation={simulation} />
             : <p role="status">Start a simulation to see sensor video.</p>}

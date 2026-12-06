@@ -72,6 +72,7 @@ try:
     )
     from scripts.sim1_interactive import run_sim1_interactive
     from scripts.sim_gazebo_world import WORLD_NAME, build_route_world_sdf
+    from scripts.sim_camera_pointing import parse_camera_framing
 except ImportError:
     from sim1_shared import (
         ALLOWED_ADDRESS_PATTERN,
@@ -98,6 +99,7 @@ except ImportError:
     )
     from sim1_interactive import run_sim1_interactive
     from sim_gazebo_world import WORLD_NAME, build_route_world_sdf
+    from sim_camera_pointing import parse_camera_framing
 
 
 async def verify_blocked_hold(drone: Any, origin: Any, initial_progress: float) -> float:
@@ -389,6 +391,10 @@ def run_isolated_docker(args: Any) -> int:
                 cmd.extend(["--max-runtime", str(args.max_runtime)])
             if getattr(args, "route_json", None):
                 cmd.extend(["--route-json", args.route_json])
+            if getattr(args, "camera_framing", None):
+                cmd.extend(["--camera-framing", args.camera_framing])
+                if os.environ.get("SIM_CAMERA_DEBUG"):
+                    cmd[2:2] = ["-e", "SIM_CAMERA_DEBUG=1"]
             if getattr(args, "block_leg", None) is not None:
                 cmd.extend(["--block-leg", str(args.block_leg)])
             if getattr(args, "hold_trigger", None) is not None:
@@ -502,6 +508,11 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Optional JSON string of route waypoints to execute.",
     )
     parser.add_argument(
+        "--camera-framing",
+        default=None,
+        help="Optional JSON camera framing (fixed heading and pitch, or a target to face) for a simulator with a gimbal.",
+    )
+    parser.add_argument(
         "--block-leg",
         type=int,
         default=None,
@@ -555,6 +566,10 @@ def main() -> int:
                     custom_waypoints = json.loads(args.route_json)
                 except Exception as exc:
                     return handle_error("INVALID_REQUEST", f"Failed to parse --route-json: {exc}", 1)
+            try:
+                camera_framing = parse_camera_framing(args.camera_framing)
+            except ValueError as exc:
+                return handle_error("INVALID_REQUEST", str(exc), 1)
 
             success = asyncio.run(
                 run_sim1_interactive(
@@ -569,6 +584,7 @@ def main() -> int:
                     block_leg=args.block_leg,
                     hold_trigger=args.hold_trigger,
                     block_boundary=args.block_boundary,
+                    camera_framing=camera_framing,
                 )
             )
             return 0 if success else 1

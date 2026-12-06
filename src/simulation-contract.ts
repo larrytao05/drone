@@ -34,6 +34,11 @@ export const simulationTelemetrySchema = z.strictObject({
   sampleAgeMs: z.number().int().nonnegative(),
   position: telemetryPositionSchema,
   velocity: telemetryVelocitySchema,
+  /** Where the simulated gimbal camera points, measured; absent without a gimbal. */
+  camera: z.strictObject({
+    headingDeg: z.number().finite().min(0).lt(360),
+    pitchDeg: z.number().finite().min(-90).max(90),
+  }).optional(),
 });
 export type SimulationTelemetry = z.infer<typeof simulationTelemetrySchema>;
 

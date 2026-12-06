@@ -79,6 +79,7 @@ npm run test:sim:gazebo
 - Gazebo models the climb, so the motion timeout is extended by 1.5 s per metre of route altitude.
 - The web bridge uses Gazebo when the server runs with `SIMULATION_ENGINE=gazebo`.
 - The bridge runs `scripts/sim_camera_feed.py` inside the PX4 container with `docker exec` and reads JPEG frames from its output, so the camera needs no published port. It keeps only the latest frame, stops the feed before removing the containers, and serves the video to loopback callers of the active run at `GET /api/simulation/camera?runId=...` as MJPEG, to at most four viewers.
+- When the route has a camera framing, the runner takes control of the gimbal after the mission uploads and sends it once: heading and pitch held against north for a fixed framing, or a region of interest at the target for a face-target framing. Only the gimbal turns; the aircraft's own yaw still follows the route. The measured gimbal heading and pitch ride on each telemetry sample as `telemetry.camera`. A rejected gimbal command is logged as an event and the flight continues; SIH has no gimbal, so nothing is sent or reported there.
 - Simulation status carries `camera` (`available`, `frameSeq`, `frameAgeMs`) on Gazebo runs. A frame older than 1.5 s is reported unavailable, independently of telemetry freshness. A feed failure is logged as an event and does not end the run.
 
 ### 2. Run Against Existing Local Simulator

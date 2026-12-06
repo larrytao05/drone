@@ -446,6 +446,7 @@ export class SimulationBridgeSession {
       args.push("--alt", String(route.plannedAltitudeM));
       if (route.speedMs) args.push("--speed", String(route.speedMs));
       args.push("--route-json", JSON.stringify(route.waypoints));
+      if (route.cameraFraming) args.push("--camera-framing", JSON.stringify(route.cameraFraming));
       if (route.waypoints.length >= 4) {
         args.push("--block-leg", "1");
       }
@@ -618,6 +619,11 @@ export class SimulationBridgeSession {
               speedMs: message.speed_m_s,
               northSpeedMs: message.north_speed_m_s,
             },
+            ...(isNum(message.camera_heading_deg) && isNum(message.camera_pitch_deg) &&
+              message.camera_heading_deg >= 0 && message.camera_heading_deg < 360 &&
+              Math.abs(message.camera_pitch_deg) <= 90
+              ? { camera: { headingDeg: message.camera_heading_deg, pitchDeg: message.camera_pitch_deg } }
+              : {}),
           };
           if (typeof message.active_leg === "object" && message.active_leg !== null) {
             const legData = message.active_leg as Record<string, unknown>;
