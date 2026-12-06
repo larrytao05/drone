@@ -13,6 +13,18 @@ export type ShotPose = Readonly<{
 const geodesic = geographiclib.Geodesic.WGS84;
 const normalizeHeading = (degrees: number) => (degrees % 360 + 360) % 360;
 export const previewSpeedMs = 5;
+const scrubTicksPerSecond = 10;
+
+export function createShotScrubber(duration: number) {
+  const max = Math.ceil(duration * scrubTicksPerSecond);
+  return {
+    max,
+    toTick: (seconds: number) => seconds >= duration
+      ? max
+      : Math.min(max - 1, Math.floor(seconds * scrubTicksPerSecond)),
+    toSeconds: (tick: number) => tick >= max ? duration : tick / scrubTicksPerSecond,
+  };
+}
 
 function poseAtWaypoint(waypoint: Plan['waypoints'][number]): ShotPose {
   const { coordinate, ...pose } = waypoint;

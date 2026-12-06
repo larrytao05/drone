@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DraftAnalysis } from './mission-input';
-import { createShotTimeline, previewSpeedMs, verticalFovDeg } from './planned-shot';
+import { createShotScrubber, createShotTimeline, previewSpeedMs, verticalFovDeg } from './planned-shot';
 import type { createPlannedShotScene } from './planned-shot-scene';
 import styles from './PlannedShotPreview.module.css';
 
@@ -19,6 +19,7 @@ const height = 450;
 function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
   const [route] = useState(initialRoute);
   const timeline = useMemo(() => createShotTimeline(route), [route]);
+  const scrubber = useMemo(() => createShotScrubber(timeline.duration), [timeline.duration]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playbackStart = useRef(0);
   const sceneRef = useRef<ReturnType<typeof createPlannedShotScene> | null>(null);
@@ -116,10 +117,10 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
       {status === 'unavailable' && <p role="alert">Camera preview unavailable. Try a browser with WebGL 2 support.</p>}
       <label className={styles.timeline}>
         Shot timeline
-        <input type="range" min={0} max={timeline.duration} step="any" value={seconds}
+        <input type="range" min={0} max={scrubber.max} step={1} value={scrubber.toTick(seconds)}
           aria-valuetext={`${seconds.toFixed(1)} of ${timeline.duration.toFixed(1)} seconds`}
           disabled={!ready || timeline.duration === 0}
-          onChange={event => { setPlaying(false); setSeconds(event.currentTarget.valueAsNumber); }} />
+          onChange={event => { setPlaying(false); setSeconds(scrubber.toSeconds(event.currentTarget.valueAsNumber)); }} />
       </label>
       <div className={styles.controls}>
         <button type="button" disabled={!ready || timeline.duration === 0} onClick={togglePlayback}>{playing ? 'Pause' : 'Play'}</button>

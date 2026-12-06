@@ -91,3 +91,34 @@ test('shows a below-takeoff target in the captured frame', async ({ page }) => {
   expect(green).toBeGreaterThan(100);
   expect(blue).toBeLessThan(100);
 });
+
+test('restarts from the beginning after scrubbing to a fractional route endpoint', async ({ page }) => {
+  await openBlankEditor(page);
+  await page.getByRole('button', { name: 'Camera preview', exact: true }).click();
+  const { points } = draftFixture();
+  await importDraft(page, draftFixture({
+    points: [
+      { ...points[0], coordinate: { latitude: '37.77463', longitude: '-122.4198' } },
+      { ...points[1], coordinate: { latitude: '37.7752', longitude: '-122.4197' } },
+      { id: '33333333-3333-4333-8333-333333333333', coordinate: { latitude: '37.7750', longitude: '-122.4188' } },
+    ],
+    framing: {
+      kind: 'face-target',
+      coordinate: { latitude: '37.7755', longitude: '-122.4187' },
+      height: '-15',
+    },
+  }));
+
+  const panel = page.getByRole('region', { name: 'Planned camera preview' });
+  const slider = panel.getByRole('slider', { name: 'Shot timeline' });
+  await expect(slider).toBeEnabled();
+  await slider.press('End');
+  const max = await slider.getAttribute('max');
+  await expect(slider).toHaveValue(max!);
+  expect(await slider.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
+  await panel.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(async () => {
+    const value = Number(await slider.inputValue());
+    return value > 0 && value < Number(max) / 2;
+  }).toBe(true);
+});

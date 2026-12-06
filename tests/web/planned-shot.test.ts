@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { planMission, type MissionInput } from '@drone/mission-planner';
-import { createShotTimeline, verticalFovDeg } from '../../web/planned-shot.js';
+import { createShotScrubber, createShotTimeline, verticalFovDeg } from '../../web/planned-shot.js';
 
 const fixed = { kind: 'fixed', headingDeg: 350, gimbalPitchDeg: -25 } as const;
 const a = { latitudeDeg: 0, longitudeDeg: 179.999 };
@@ -50,6 +50,16 @@ it('keeps a still shot when all route anchors coincide', () => {
   const shot = timeline({ shot: { kind: 'route', anchors: [a, a] }, heightAboveTakeoffM: 45, framing: fixed });
   expect(shot.duration).toBe(0);
   expect(shot.sample(1)).toMatchObject(a);
+});
+
+it.each([29.24296743468501, 53.120435828200854, 0.04])('maps the final slider tick to the exact duration %s', (duration) => {
+  const scrubber = createShotScrubber(duration);
+  expect(Number.isInteger(scrubber.max)).toBe(true);
+  expect(scrubber.max).toBeGreaterThan(0);
+  expect(scrubber.toSeconds(0)).toBe(0);
+  expect(scrubber.toTick(duration - Number.EPSILON * duration)).toBeLessThan(scrubber.max);
+  expect(scrubber.toTick(duration)).toBe(scrubber.max);
+  expect(scrubber.toSeconds(scrubber.max)).toBe(duration);
 });
 
 it('relates horizontal and vertical rectilinear field of view to aspect ratio', () => {
