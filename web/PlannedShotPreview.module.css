@@ -1,0 +1,57 @@
+.preview {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.preview h2,
+.preview p {
+  margin: 0;
+}
+
+.preview h2 {
+  font-size: 1.15rem;
+}
+
+.frame {
+  position: relative;
+}
+
+.frame canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #202c38;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.timeline {
+  display: grid;
+  font-weight: 600;
+}
+
+.timeline input {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.lens {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.readout {
+  color: var(--muted);
+  font-size: 0.875rem;
+}

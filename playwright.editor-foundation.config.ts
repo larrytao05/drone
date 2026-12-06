@@ -15,6 +15,7 @@ export default defineConfig({
     'reordering.spec.ts',
     'deletion.spec.ts',
     'preview.spec.ts',
+    'planned-shot.spec.ts',
     'route-settings.spec.ts',
     'source-tools.spec.ts',
     'takeoff.spec.ts',
