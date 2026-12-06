@@ -141,7 +141,7 @@ export function MissionEditor() {
   const [simValidationError, setSimValidationError] = useState<string | null>(null);
 
   const simActive = isSimulationEditLocked(simulation);
-  const canShowCameraPreview = tab === 'edit' && !simActive;
+  const canShowCameraPreview = tab === 'edit' || simulation.mode === 'live';
 
   useEffect(() => {
     void simClient.discover();
@@ -576,7 +576,7 @@ export function MissionEditor() {
                 )}
               </MissionMap>
             </div>
-            {cameraPreviewOpen && canShowCameraPreview && <PlannedShotPreview route={analysis.route} />}
+            {cameraPreviewOpen && canShowCameraPreview && <PlannedShotPreview route={analysis.route} simulation={simulation} />}
           </div>
           <RoutePreview analysis={analysis} draft={state.draft} geometry={geometry} />
           <MissionChat

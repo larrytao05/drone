@@ -54,7 +54,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
   const fixture = JSON.parse(readFileSync('public/fixtures/multi-leg-route.json', 'utf8')) as {
     draft: { name: string; [key: string]: unknown };
   };
-  await importDraft(page, fixture.draft);
+  await importDraft(page, { ...fixture.draft, framing: { kind: 'fixed', heading: '35', pitch: '-42' } });
   await expect(page.getByRole('textbox', { name: 'Route name' })).toHaveValue(fixture.draft.name);
 
   if (liveProviders) {
@@ -66,6 +66,13 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
   await page.getByRole('button', { name: 'Simulation' }).click();
   await expect(simPanel).toContainText(fixture.draft.name);
   await expect(simPanel).toContainText('4 waypoints · 10 m planned altitude');
+  await page.getByRole('button', { name: 'Camera preview', exact: true }).click();
+  const planned = page.getByRole('region', { name: 'Planned camera preview' });
+  await expect(planned.getByRole('slider', { name: 'Shot timeline' })).toBeEnabled();
+  await planned.getByRole('button', { name: 'Follow', exact: true }).click();
+  const follow = page.getByRole('region', { name: 'PX4 camera preview' });
+  await expect(follow).toContainText('Start a simulation to follow PX4.');
+  const cameraPosition = follow.locator('[aria-label="Camera position"]');
 
   // Step 4: Launch validated route to live simulator bridge
   const startResponse = page.waitForResponse((response) =>
@@ -78,7 +85,10 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     const started = await (await startResponse).json();
     runId = started.status?.runId;
     expect(runId).toMatch(/^sim_[a-z0-9_]+$/);
-    expect(started.status.route).toMatchObject({ name: fixture.draft.name });
+    expect(started.status.route).toMatchObject({
+      name: fixture.draft.name,
+      cameraFraming: { kind: 'fixed', headingDeg: 35, gimbalPitchDeg: -42 },
+    });
     await expect(simPanel.getByRole('heading', { level: 2 })).toHaveText('Starting simulation');
     await expect(simPanel).toContainText('Initializing simulator and preflight health.');
 
@@ -116,6 +126,10 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
 
     // Verify active leg on leg 1
     await expect(simPanel.locator('dt:has-text("Active leg") + dd')).toContainText(/Leg 1|WP 1/i);
+    await expect(follow).toContainText('Following PX4 telemetry.');
+    await expect(follow).toContainText('Heading 35.0° · Gimbal pitch -42.0°');
+    await expect.poll(async () => parseFloat((await cameraPosition.textContent()) ?? '0')).toBeGreaterThan(takeoffLat + 0.00005);
+    await expect(follow.getByRole('button', { name: 'Download PNG' })).toBeEnabled();
 
     // Step 6: 90° turn East onto Leg 2 and Hold before blockage
     await expect(simPanel.getByRole('heading', { level: 2 })).toHaveText('Holding', {
@@ -124,6 +138,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     await expect(simPanel).toContainText('Telemetry confirmed hold');
     await expect(simPanel.locator('dt:has-text("Active leg") + dd')).toContainText(/Leg 2|WP 2/i);
     await expect(simPanel.locator('dt:has-text("Blocked leg") + dd')).toContainText(/Leg 2|WP 2/i);
+    await expect(follow).toContainText('Leg 2 (WP 2 → WP 3)');
 
     // Verify eastward displacement from turn onto Leg 2
     await expect
@@ -155,11 +170,14 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     await expect(endBtn).toBeEnabled();
     const staleMarker = page.locator('[aria-label^="Last known position"]');
     await expect(staleMarker).toBeVisible();
+    await expect(follow).toContainText('Telemetry stale. Showing the last frame.');
+    const frozenPosition = await cameraPosition.textContent();
 
     // Edit lock remains during polling failure
     await page.getByRole('button', { name: 'Edit' }).click();
     await expect(page.getByRole('textbox', { name: 'Route name' })).toBeDisabled();
     await page.getByRole('button', { name: 'Back to Simulation' }).click();
+    await expect(cameraPosition).toHaveText(frozenPosition!);
 
     // Restore network polling and verify recovery
     await page.unroute('**/api/simulation?runId=*');
@@ -187,6 +205,10 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     await page.getByRole('button', { name: 'Back to Simulation' }).click();
     const recoveredPanel = page.getByRole('region', { name: 'Simulation inspector' });
     await expect(recoveredPanel.getByRole('heading', { level: 2 })).toHaveText('Holding');
+    await page.getByRole('button', { name: 'Camera preview', exact: true }).click();
+    await page.getByRole('button', { name: 'Follow', exact: true }).click();
+    await expect(follow).toContainText('Following PX4 telemetry.');
+    await expect(follow).toContainText('Heading 35.0° · Gimbal pitch -42.0°');
     await expect(recoveredPanel).toContainText('Segment clear. Waiting for you to resume.');
     await expect(recoveredPanel.locator('dt:has-text("Blocked leg") + dd')).toContainText(/Leg 2|WP 2/i);
     const recoveredResumeBtn = recoveredPanel.getByRole('button', { name: 'Resume' });
@@ -216,6 +238,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     });
     await expect(recoveredPanel).toContainText('Reached final waypoint. Ready for teardown.');
     await expect(recoveredPanel.locator('dt:has-text("Active leg") + dd')).toContainText(/Final waypoint reached/i);
+    await expect(follow).toContainText('Final waypoint reached');
     await expect(recoveredEndBtn).toBeEnabled();
 
     // Step 12: End simulation, verify container cleanup and enable actual draft edit
@@ -223,6 +246,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     await expect(recoveredPanel.getByRole('heading', { level: 2 })).toHaveText('Simulation ended', {
       timeout: 25_000,
     });
+    await expect(follow).toContainText('Start a simulation to follow PX4.');
 
     await page.getByRole('button', { name: 'Edit' }).click();
     await expect(page.getByText('Simulation running · Route editing paused.')).toHaveCount(0);

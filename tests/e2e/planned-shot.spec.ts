@@ -16,6 +16,7 @@ test('plays, scrubs, reframes, and captures the current planned shot without til
   await page.getByRole('button', { name: 'Camera preview', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Planned camera preview' });
   await expect(panel.getByText('Complete a valid route and framing settings to preview the shot.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Route name' })).toBeEnabled();
   await importDraft(page, draftFixture());
   await expect(panel.getByText(/Framing estimate with synthetic scenery/)).toBeVisible();
   const map = mapRegion(page);

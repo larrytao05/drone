@@ -1,5 +1,5 @@
 import geographiclib from 'geographiclib-geodesic';
-import type { MissionInput, PlanResult } from '@drone/mission-planner';
+import type { MissionInput, PlanResult, Target } from '@drone/mission-planner';
 
 type Plan = Extract<PlanResult, { kind: 'calculated' }> & Readonly<{ input: MissionInput }>;
 export type ShotPose = Readonly<{
@@ -29,6 +29,18 @@ export function createShotScrubber(duration: number) {
 function poseAtWaypoint(waypoint: Plan['waypoints'][number]): ShotPose {
   const { coordinate, ...pose } = waypoint;
   return { ...coordinate, ...pose };
+}
+
+export function targetFramingAt(
+  { latitudeDeg, longitudeDeg, heightAboveTakeoffM }: Omit<ShotPose, 'headingDeg' | 'gimbalPitchDeg'>,
+  target: Target,
+) {
+  const { s12, azi1 } = geodesic.Inverse(latitudeDeg, longitudeDeg, target.coordinate.latitudeDeg, target.coordinate.longitudeDeg);
+  if (s12 === undefined || s12 <= 1e-6 || azi1 === undefined) return null;
+  return {
+    headingDeg: normalizeHeading(azi1),
+    gimbalPitchDeg: Math.atan2(target.heightAboveTakeoffM - heightAboveTakeoffM, s12) * 180 / Math.PI,
+  };
 }
 
 export function createShotTimeline(plan: Plan) {
@@ -61,17 +73,12 @@ export function createShotTimeline(plan: Plan) {
     const heightAboveTakeoffM = leg.from.heightAboveTakeoffM
       + (leg.to.heightAboveTakeoffM - leg.from.heightAboveTakeoffM) * fraction;
     const turn = normalizeHeading(leg.to.headingDeg - leg.from.headingDeg + 180) - 180;
-    let headingDeg = normalizeHeading(leg.from.headingDeg + turn * fraction);
-    let gimbalPitchDeg = leg.from.gimbalPitchDeg + (leg.to.gimbalPitchDeg - leg.from.gimbalPitchDeg) * fraction;
-    if (framing.kind === 'face-target') {
-      const target = framing.target;
-      const { s12, azi1 } = geodesic.Inverse(lat2, lon2, target.coordinate.latitudeDeg, target.coordinate.longitudeDeg);
-      if (s12 !== undefined && s12 > 1e-6 && azi1 !== undefined) {
-        headingDeg = normalizeHeading(azi1);
-        gimbalPitchDeg = Math.atan2(target.heightAboveTakeoffM - heightAboveTakeoffM, s12) * 180 / Math.PI;
-      }
-    }
-    return { latitudeDeg: lat2, longitudeDeg: lon2, heightAboveTakeoffM, headingDeg, gimbalPitchDeg };
+    const position = { latitudeDeg: lat2, longitudeDeg: lon2, heightAboveTakeoffM };
+    const orientation = (framing.kind === 'face-target' ? targetFramingAt(position, framing.target) : null) ?? {
+      headingDeg: normalizeHeading(leg.from.headingDeg + turn * fraction),
+      gimbalPitchDeg: leg.from.gimbalPitchDeg + (leg.to.gimbalPitchDeg - leg.from.gimbalPitchDeg) * fraction,
+    };
+    return { ...position, ...orientation };
   }
   return { duration, sample };
 }

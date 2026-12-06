@@ -94,11 +94,27 @@ export const simulationWaypointInputSchema = z.strictObject({
 });
 export type SimulationWaypointInput = z.infer<typeof simulationWaypointInputSchema>;
 
+const simulationCameraFramingSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("fixed"),
+    headingDeg: z.number().finite().min(0).lt(360),
+    gimbalPitchDeg: z.number().finite().min(-90).max(90),
+  }),
+  z.strictObject({
+    kind: z.literal("face-target"),
+    target: z.strictObject({
+      coordinate: simulationWaypointInputSchema.pick({ latitudeDeg: true, longitudeDeg: true }),
+      heightAboveTakeoffM: z.number().finite(),
+    }),
+  }),
+]);
+
 export const simulationRouteInputSchema = z.strictObject({
   name: z.string().optional(),
   plannedAltitudeM: z.number().finite().positive().max(120),
   speedMs: z.number().finite().positive().optional(),
   waypoints: z.array(simulationWaypointInputSchema).min(2),
+  cameraFraming: simulationCameraFramingSchema.optional(),
 });
 export type SimulationRouteInput = z.infer<typeof simulationRouteInputSchema>;
 

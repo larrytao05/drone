@@ -1,9 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { Framing } from '@drone/mission-planner';
+import { SIMULATION_MAX_SAMPLE_AGE_MS } from '../src/simulation-contract';
+import { blendFollowShot, executedShotPlan, sampleFollowShot } from './follow-shot';
 import type { DraftAnalysis } from './mission-input';
-import { createShotScrubber, createShotTimeline, previewSpeedMs, verticalFovDeg } from './planned-shot';
+import { createShotScrubber, createShotTimeline, previewSpeedMs, verticalFovDeg, type ShotPose } from './planned-shot';
 import type { createPlannedShotScene } from './planned-shot-scene';
+import { formatLegDisplay, type SimulationState } from './simulation';
 import styles from './PlannedShotPreview.module.css';
 
 type Calculated = Extract<DraftAnalysis['route'], { kind: 'calculated' }>;
@@ -15,22 +19,13 @@ const lenses = [
 ];
 const width = 800;
 const height = 450;
+const followBlendMs = 200;
 
-function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
-  const [route] = useState(initialRoute);
-  const timeline = useMemo(() => createShotTimeline(route), [route]);
-  const scrubber = useMemo(() => createShotScrubber(timeline.duration), [timeline.duration]);
+function useShotFrame(pose: ShotPose | null, fov: number, framing: Framing, heightAboveTakeoffM: number) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const playbackStart = useRef(0);
   const sceneRef = useRef<ReturnType<typeof createPlannedShotScene> | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
-  const [seconds, setSeconds] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [fov, setFov] = useState(70);
   const [captureError, setCaptureError] = useState(false);
-  const pose = useMemo(() => timeline.sample(seconds), [timeline, seconds]);
-  const { framing, heightAboveTakeoffM } = route.input;
-  const ready = status === 'ready';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -51,43 +46,18 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
   }, [framing, heightAboveTakeoffM]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (status !== 'ready' || !pose) return;
     try {
       sceneRef.current?.render(pose, fov);
     } catch {
       setStatus('unavailable');
-      setPlaying(false);
     }
-  }, [fov, pose, ready]);
-
-  useEffect(() => {
-    if (!playing) return;
-    let requestId = 0;
-    let start: number | null = null;
-    const from = playbackStart.current;
-    function tick(now: number) {
-      start ??= now;
-      const position = Math.min(timeline.duration, from + (now - start) / 1000);
-      setSeconds(position);
-      if (position >= timeline.duration) setPlaying(false);
-      else requestId = requestAnimationFrame(tick);
-    }
-    requestId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(requestId);
-  }, [playing, timeline.duration]);
-
-  function togglePlayback() {
-    if (!playing) {
-      playbackStart.current = seconds >= timeline.duration ? 0 : seconds;
-      setSeconds(playbackStart.current);
-    }
-    setPlaying(!playing);
-  }
+  }, [fov, pose, status]);
 
   function capture() {
     const canvas = canvasRef.current;
     const scene = sceneRef.current;
-    if (!canvas || !scene || !ready) return;
+    if (!canvas || !scene || !pose || status !== 'ready') return;
     setCaptureError(false);
     try {
       scene.render(pose, fov);
@@ -108,6 +78,10 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
     }
   }
 
+  return { canvasRef, status, capture, captureError };
+}
+
+function ShotCanvas({ canvasRef, status }: { canvasRef: RefObject<HTMLCanvasElement | null>; status: ReturnType<typeof useShotFrame>['status'] }) {
   return (
     <>
       <div className={styles.frame}>
@@ -115,6 +89,70 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
       </div>
       {status === 'loading' && <p role="status">Loading synthetic scenery…</p>}
       {status === 'unavailable' && <p role="alert">Camera preview unavailable. Try a browser with WebGL 2 support.</p>}
+    </>
+  );
+}
+
+type LensProps = { fov: number; setFov: (fov: number) => void };
+
+function ShotLens({ fov, setFov, disabled }: LensProps & { disabled: boolean }) {
+  return (
+    <label className={styles.lens}>
+      Lens
+      <select disabled={disabled} value={fov} onChange={event => setFov(Number(event.currentTarget.value))}>
+        {lenses.map(lens => <option key={lens.fov} value={lens.fov}>{lens.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function PoseReadout({ pose, fov, origin = 'takeoff' }: { pose: ShotPose; fov: number; origin?: string }) {
+  return (
+    <>
+      <p className={styles.readout}>Heading {pose.headingDeg.toFixed(1)}° · Gimbal pitch {pose.gimbalPitchDeg.toFixed(1)}° · {pose.heightAboveTakeoffM.toFixed(1)} m above {origin}</p>
+      <p className={styles.readout}>{fov}° H × {verticalFovDeg(fov, width / height).toFixed(1)}° V · 16:9</p>
+    </>
+  );
+}
+
+function PlannedShotPlayer({ route: initialRoute, fov, setFov }: { route: Calculated } & LensProps) {
+  const [route] = useState(initialRoute);
+  const timeline = useMemo(() => createShotTimeline(route), [route]);
+  const scrubber = useMemo(() => createShotScrubber(timeline.duration), [timeline.duration]);
+  const playbackStart = useRef(0);
+  const [seconds, setSeconds] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const pose = useMemo(() => timeline.sample(seconds), [timeline, seconds]);
+  const frame = useShotFrame(pose, fov, route.input.framing, route.input.heightAboveTakeoffM);
+  const ready = frame.status === 'ready';
+
+  useEffect(() => {
+    if (!playing || !ready) return;
+    let requestId = 0;
+    let start: number | null = null;
+    const from = playbackStart.current;
+    function tick(now: number) {
+      start ??= now;
+      const position = Math.min(timeline.duration, from + (now - start) / 1000);
+      setSeconds(position);
+      if (position >= timeline.duration) setPlaying(false);
+      else requestId = requestAnimationFrame(tick);
+    }
+    requestId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(requestId);
+  }, [playing, ready, timeline.duration]);
+
+  function togglePlayback() {
+    if (!playing) {
+      playbackStart.current = seconds >= timeline.duration ? 0 : seconds;
+      setSeconds(playbackStart.current);
+    }
+    setPlaying(!playing);
+  }
+
+  return (
+    <>
+      <ShotCanvas {...frame} />
       <label className={styles.timeline}>
         Shot timeline
         <input type="range" min={0} max={scrubber.max} step={1} value={scrubber.toTick(seconds)}
@@ -124,30 +162,100 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
       </label>
       <div className={styles.controls}>
         <button type="button" disabled={!ready || timeline.duration === 0} onClick={togglePlayback}>{playing ? 'Pause' : 'Play'}</button>
-        <button type="button" disabled={!ready} onClick={capture}>Download PNG</button>
+        <button type="button" disabled={!ready} onClick={frame.capture}>Download PNG</button>
       </div>
-      <label className={styles.lens}>
-        Lens
-        <select disabled={!ready} value={fov} onChange={event => setFov(Number(event.currentTarget.value))}>
-          {lenses.map(lens => <option key={lens.fov} value={lens.fov}>{lens.name}</option>)}
-        </select>
-      </label>
-      {captureError && <p role="alert">Could not export the frame.</p>}
+      <ShotLens fov={fov} setFov={setFov} disabled={!ready} />
+      {frame.captureError && <p role="alert">Could not export the frame.</p>}
       <p className={styles.readout}>{seconds.toFixed(1)} / {timeline.duration.toFixed(1)} s · Assumed speed {previewSpeedMs} m/s</p>
-      <p className={styles.readout}>Heading {pose.headingDeg.toFixed(1)}° · Gimbal pitch {pose.gimbalPitchDeg.toFixed(1)}° · {pose.heightAboveTakeoffM.toFixed(1)} m above takeoff</p>
-      <p className={styles.readout}>{fov}° H × {verticalFovDeg(fov, width / height).toFixed(1)}° V · 16:9</p>
+      <PoseReadout pose={pose} fov={fov} />
     </>
   );
 }
 
-export function PlannedShotPreview({ route }: { route: DraftAnalysis['route'] }) {
+function FollowShotPlayer({ route, simulation, fov, setFov }: { route: Calculated; simulation: SimulationState } & LensProps) {
+  const { telemetry, fresh } = simulation;
+  const [expiredTelemetry, setExpiredTelemetry] = useState<typeof telemetry>(null);
+  const livePose = useMemo(() => simulation.telemetry === expiredTelemetry ? null
+    : sampleFollowShot(route, simulation), [route, simulation, expiredTelemetry]);
+  useEffect(() => {
+    if (!telemetry || !fresh) return;
+    const timer = setTimeout(() => setExpiredTelemetry(telemetry), SIMULATION_MAX_SAMPLE_AGE_MS - telemetry.sampleAgeMs);
+    return () => clearTimeout(timer);
+  }, [telemetry, fresh]);
+  const lastPose = useRef<ShotPose | null>(null);
+  const [pose, setPose] = useState<ShotPose | null>(null);
+  useEffect(() => {
+    if (!livePose) return;
+    const from = lastPose.current;
+    function publish(frame: ShotPose) {
+      lastPose.current = frame;
+      setPose(frame);
+    }
+    if (!from) {
+      publish(livePose);
+      return;
+    }
+    const target = livePose;
+    const start = performance.now();
+    let requestId = requestAnimationFrame(tick);
+    function tick(now: number) {
+      const fraction = Math.max(0, (now - start) / followBlendMs);
+      publish(blendFollowShot(from!, target, fraction));
+      if (fraction < 1) requestId = requestAnimationFrame(tick);
+    }
+    return () => cancelAnimationFrame(requestId);
+  }, [livePose]);
+  const frame = useShotFrame(pose, fov, route.input.framing, route.input.heightAboveTakeoffM);
+  const ready = frame.status === 'ready';
   return (
-    <section className={styles.preview} id="planned-shot-preview" aria-label="Planned camera preview">
-      <h2>Planned camera preview</h2>
-      <p>Framing estimate with synthetic scenery. Not real terrain or a flight simulation.</p>
-      {route.kind === 'calculated'
-        ? <PlannedShotPlayer key={JSON.stringify(route.input)} route={route} />
-        : <p>Complete a valid route and framing settings to preview the shot.</p>}
+    <>
+      <p role="status">{livePose ? 'Following PX4 telemetry.' : pose ? 'Telemetry stale. Showing the last frame.' : 'Waiting for fresh PX4 telemetry.'}</p>
+      <ShotCanvas {...frame} />
+      <div className={styles.controls}>
+        <button type="button" disabled={!ready || !pose} onClick={frame.capture}>Download PNG</button>
+      </div>
+      <ShotLens fov={fov} setFov={setFov} disabled={!ready} />
+      {frame.captureError && <p role="alert">Could not export the frame.</p>}
+      <p className={styles.readout}>{formatLegDisplay(simulation.activeLeg)} · {livePose ? `${simulation.telemetry!.speedMs.toFixed(1)} m/s` : 'Speed unavailable'}</p>
+      {pose && <p className={styles.readout} aria-label="Camera position">{pose.latitudeDeg.toFixed(6)}, {pose.longitudeDeg.toFixed(6)}</p>}
+      {pose && <PoseReadout pose={pose} fov={fov} origin="PX4 home" />}
+    </>
+  );
+}
+
+export function PlannedShotPreview({ route, simulation }: { route: DraftAnalysis['route']; simulation: SimulationState }) {
+  const [mode, setMode] = useState<'planned' | 'follow'>('planned');
+  const [fov, setFov] = useState(70);
+  const executedRoute = simulation.executedRoute;
+  const executedPlan = useMemo(() => executedRoute ? executedShotPlan(executedRoute) : null, [executedRoute]);
+  const live = simulation.mode === 'live';
+  const active = simulation.runId && !simulation.cleanupCompleted && simulation.phase !== 'ended' && simulation.phase !== 'failed';
+  const following = live && mode === 'follow';
+  const planned = active && executedPlan ? executedPlan : route;
+  return (
+    <section className={styles.preview} id="planned-shot-preview" aria-label={following ? 'PX4 camera preview' : 'Planned camera preview'}>
+      <h2>{following ? 'PX4 camera preview' : 'Planned camera preview'}</h2>
+      {live && (
+        <div className={styles.controls} role="group" aria-label="Camera source">
+          <button type="button" aria-pressed={!following} onClick={() => setMode('planned')}>Planned</button>
+          <button type="button" aria-pressed={following} onClick={() => setMode('follow')}>Follow</button>
+        </div>
+      )}
+      {following ? (
+        <>
+          <p>Framing estimate with synthetic scenery. PX4 position, planned heading and gimbal pitch. Not sensor video.</p>
+          {active && executedPlan
+            ? <FollowShotPlayer key={simulation.runId} route={executedPlan} simulation={simulation} fov={fov} setFov={setFov} />
+            : <p role="status">{active ? 'This run has no saved camera framing.' : 'Start a simulation to follow PX4.'}</p>}
+        </>
+      ) : (
+        <>
+          <p>Framing estimate with synthetic scenery. Not real terrain or a flight simulation.</p>
+          {planned.kind === 'calculated'
+            ? <PlannedShotPlayer key={JSON.stringify(planned.input)} route={planned} fov={fov} setFov={setFov} />
+            : <p>Complete a valid route and framing settings to preview the shot.</p>}
+        </>
+      )}
     </section>
   );
 }

@@ -118,6 +118,7 @@ describe("simulation-contract", () => {
         route: {
           name: "Test route",
           plannedAltitudeM: 10,
+          cameraFraming: { kind: "fixed", headingDeg: 35, gimbalPitchDeg: -42 },
           waypoints: [
             { latitudeDeg: 47.397743, longitudeDeg: 8.545594, altitudeM: 10 },
             { latitudeDeg: 47.398043, longitudeDeg: 8.545594, altitudeM: 10 },
