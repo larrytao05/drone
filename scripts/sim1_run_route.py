@@ -311,9 +311,9 @@ def gazebo_home(route_json: Optional[str]) -> Optional[tuple[float, float]]:
         return None
     try:
         first = json.loads(route_json)[0]
-        lat = float(first["latitudeDeg"] if "latitudeDeg" in first else first.get("latitude_deg", first["lat"]))
-        lon = float(first["longitudeDeg"] if "longitudeDeg" in first else first.get("longitude_deg", first["lon"]))
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+        lat = float(next(first[key] for key in ("latitudeDeg", "latitude_deg", "lat") if key in first))
+        lon = float(next(first[key] for key in ("longitudeDeg", "longitude_deg", "lon") if key in first))
+    except (ValueError, TypeError, KeyError, IndexError, StopIteration) as exc:
         raise SimulatorError(f"Cannot read the takeoff point from --route-json: {exc}") from exc
     if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
         raise SimulatorError("The first route waypoint is not a valid coordinate.")

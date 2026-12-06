@@ -76,7 +76,9 @@ class TestGazeboEngineSelection(unittest.TestCase):
             gazebo_home('[{"latitudeDeg": 42.4534, "longitudeDeg": -76.4735}, {"latitudeDeg": 42.5, "longitudeDeg": -76.5}]'),
             (42.4534, -76.4735),
         )
-        for bad in ("[]", "not json", '[{"latitudeDeg": 95, "longitudeDeg": 0}]', '[{"latitudeDeg": "x", "longitudeDeg": 0}]'):
+        self.assertEqual(gazebo_home('[{"latitude_deg": 1.5, "longitude_deg": 2.5}]'), (1.5, 2.5))
+        self.assertEqual(gazebo_home('[{"lat": 1.5, "lon": 2.5}]'), (1.5, 2.5))
+        for bad in ("[]", "[1]", "{}", "not json", '[{"latitudeDeg": 95, "longitudeDeg": 0}]', '[{"latitudeDeg": "x", "longitudeDeg": 0}]'):
             with self.assertRaises(SimulatorError):
                 gazebo_home(bad)
 
