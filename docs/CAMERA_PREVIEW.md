@@ -16,6 +16,25 @@ elevation. The repeating scenery
 isn't real terrain, doesn't check clearance, and can shift across cells.
 No pixels or route coordinates are sent to a camera provider.
 
+## Follow a PX4 simulation
+
+With Docker running, start the editor with the local simulation bridge:
+
+```sh
+ENABLE_SIMULATION_BRIDGE=1 DRONE_MAP_MODE=local npm run dev:web
+```
+
+Import `public/fixtures/multi-leg-route.json`, open **Simulation**, open
+**Camera preview**, select **Follow**, and start the simulation. Follow uses
+PX4 position, speed, and height relative to PX4 home. Heading and pitch
+are estimated from the executed route's planned framing, not measured aircraft
+attitude. Target framing assumes the planned takeoff elevation matches PX4
+home; the preview does not resolve the actual elevation. The bridge keeps
+the planned framing for the run, including after a page
+reload. A stale stream freezes the last frame; the preview does not predict
+motion. Use **Planned** for the scrubber, and **End simulation** to clean up.
+The camera still uses local synthetic scenery and needs no tile credentials.
+
 ## Before selecting tiles
 
 - [Cesium World Terrain](https://cesium.com/platform/cesium-ion/content/cesium-world-terrain/)

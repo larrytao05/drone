@@ -5,7 +5,7 @@
  * No Python, live simulator, bridge, or external dependencies.
  */
 
-import type { SimulationLegProgress } from '../src/simulation-contract';
+import type { SimulationLegProgress, SimulationRouteInput } from '../src/simulation-contract';
 import type { MapGeometry } from './map-geometry';
 
 // ---------------------------------------------------------------------------
@@ -37,6 +37,7 @@ export type RouteSnapshot = Readonly<{
 export type SimulationState = Readonly<{
   phase: SimPhase;
   snapshot: RouteSnapshot | null;
+  executedRoute?: SimulationRouteInput | null;
   blocked: boolean;
   fresh: boolean;         // telemetry freshness
   progress: number;       // 0–2 normalized route progress

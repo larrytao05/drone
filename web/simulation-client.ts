@@ -67,6 +67,7 @@ export function validateEditorRouteForSimulation(
   const rawRoute = {
     name: draft.name || 'Untitled route',
     plannedAltitudeM: altitude,
+    cameraFraming: analysis.route.input.framing,
     waypoints: plannedWaypoints.map((wp, i) => ({
       id: draft.points[i]?.id ?? `wp-${i + 1}`,
       latitudeDeg: wp.coordinate.latitudeDeg,
@@ -130,7 +131,9 @@ export function projectStatusToState(
     currentState.advisory ||
     status.events.some((e) => e.label.toLowerCase().includes('advisory'));
 
-  let snapshot = currentState.snapshot;
+  const sameRun = currentState.runId === status.runId;
+  const starting = currentState.runId === null && currentState.phase === 'starting';
+  let snapshot = sameRun || starting ? currentState.snapshot : null;
   if (!snapshot && status.route) {
     snapshot = buildSnapshotFromRoute(status.route);
   }
@@ -147,10 +150,11 @@ export function projectStatusToState(
     cleanupCompleted: status.cleanupCompleted,
     ownershipChecking: false,
     snapshot,
+    executedRoute: (sameRun ? currentState.executedRoute : null) ?? status.route ?? null,
     progress: 0,
     tick: status.events.length,
-    activeLeg: status.activeLeg ?? (!status.fresh && currentState.activeLeg ? currentState.activeLeg : null),
-    blockedLeg: status.blockedLeg ?? currentState.blockedLeg ?? null,
+    activeLeg: status.activeLeg ?? (!status.fresh && sameRun ? currentState.activeLeg ?? null : null),
+    blockedLeg: status.blockedLeg ?? (sameRun ? currentState.blockedLeg ?? null : null),
     telemetry: status.telemetry
       ? {
           lat: status.telemetry.position.lat,
@@ -161,7 +165,7 @@ export function projectStatusToState(
           timestamp: status.telemetry.timestamp,
           sampleAgeMs: status.telemetry.sampleAgeMs,
         }
-      : (!status.fresh && currentState.telemetry ? currentState.telemetry : null),
+      : (!status.fresh && sameRun ? currentState.telemetry ?? null : null),
     events: status.events.map((e) => ({
       tick: e.seq,
       label: e.label,
@@ -493,6 +497,8 @@ export function createSimulationClient(options: SimulationClientOptions = {}) {
       ...state,
       phase: 'starting',
       mode: 'live',
+      runId: null,
+      executedRoute: null,
       snapshot,
       fresh: true,
       blocked: false,
