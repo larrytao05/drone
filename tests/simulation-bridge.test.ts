@@ -589,6 +589,25 @@ describe("simulation-bridge", () => {
     await session.end(validStart.status.runId!);
   });
 
+  it("passes the selected simulator engine to the runner, defaulting to SIH", async () => {
+    const engineArgs = async (engine?: "sih" | "gazebo"): Promise<string[]> => {
+      let capturedArgs: string[] = [];
+      const session = new SimulationBridgeSession({
+        spawnRunner: (_cmd, args) => {
+          capturedArgs = args;
+          return createMockChildProcess().child;
+        },
+        cleanupContainers: async () => true,
+        ...(engine ? { engine } : {}),
+      });
+      expect((await session.start()).ok).toBe(true);
+      const index = capturedArgs.indexOf("--engine");
+      return capturedArgs.slice(index, index + 2);
+    };
+    expect(await engineArgs()).toEqual(["--engine", "sih"]);
+    expect(await engineArgs("gazebo")).toEqual(["--engine", "gazebo"]);
+  });
+
   it("tracks active leg, handles completed phase, and coordinates teardown", async () => {
     const { child, stdoutStream } = createMockChildProcess();
     let capturedArgs: string[] = [];

@@ -33,6 +33,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, List, Optional
@@ -70,6 +71,7 @@ try:
         validate_safe_address,
     )
     from scripts.sim1_interactive import run_sim1_interactive
+    from scripts.sim_gazebo_world import WORLD_NAME, build_route_world_sdf
 except ImportError:
     from sim1_shared import (
         ALLOWED_ADDRESS_PATTERN,
@@ -95,6 +97,7 @@ except ImportError:
         validate_safe_address,
     )
     from sim1_interactive import run_sim1_interactive
+    from sim_gazebo_world import WORLD_NAME, build_route_world_sdf
 
 
 async def verify_blocked_hold(drone: Any, origin: Any, initial_progress: float) -> float:
@@ -290,6 +293,43 @@ async def run_sim1(
         await cleanup_drone(drone)
 
 
+GAZEBO_IMAGE = "sim-gazebo-local"
+GAZEBO_WORLDS_DIR = "/opt/px4-gazebo/share/gz/worlds"
+# Gazebo models the climb to route altitude, which SIH completes almost at once.
+GAZEBO_CLIMB_ALLOWANCE_S_PER_M = 1.5
+
+
+def effective_motion_timeout(args: Any) -> float:
+    if getattr(args, "engine", "sih") != "gazebo":
+        return args.motion_timeout
+    return args.motion_timeout + GAZEBO_CLIMB_ALLOWANCE_S_PER_M * args.alt
+
+
+def gazebo_home(route_json: Optional[str]) -> Optional[tuple[float, float]]:
+    """Return the first route waypoint as the Gazebo world origin, or None without a route."""
+    if not route_json:
+        return None
+    try:
+        first = json.loads(route_json)[0]
+        lat = float(first["latitudeDeg"] if "latitudeDeg" in first else first.get("latitude_deg", first["lat"]))
+        lon = float(first["longitudeDeg"] if "longitudeDeg" in first else first.get("longitude_deg", first["lon"]))
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+        raise SimulatorError(f"Cannot read the takeoff point from --route-json: {exc}") from exc
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise SimulatorError("The first route waypoint is not a valid coordinate.")
+    return lat, lon
+
+
+def px4_container_command(args: Any, px4: str, client: str, world_file: Optional[Path] = None) -> List[str]:
+    """Build the docker run command for the PX4 container; it joins the client's isolated namespace."""
+    cmd = ["docker", "run", "-dt", "--rm", "--name", px4, "--network", f"container:{client}"]
+    if getattr(args, "engine", "sih") != "gazebo":
+        return cmd + [args.docker_image]
+    if world_file is None:
+        raise SimulatorError("The Gazebo engine requires a generated world file.")
+    return cmd + ["-v", f"{world_file}:{GAZEBO_WORLDS_DIR}/{WORLD_NAME}.sdf:ro", "-e", f"PX4_GZ_WORLD={WORLD_NAME}", GAZEBO_IMAGE]
+
+
 def run_isolated_docker(args: Any) -> int:
     """Launch isolated Docker client and PX4 containers, and dispatch session."""
     if args.address != "udpin://127.0.0.1:14540":
@@ -311,12 +351,25 @@ def run_isolated_docker(args: Any) -> int:
     stage = "building the simulator client image"
     status = 1
     cleaned = False
+    gazebo = getattr(args, "engine", "sih") == "gazebo"
+    motion_timeout = effective_motion_timeout(args)
+    world_dir: Optional[tempfile.TemporaryDirectory[str]] = None
+    world_file: Optional[Path] = None
     try:
+        if gazebo:
+            stage = "building the Gazebo simulator image"
+            subprocess.run(["docker", "build", "-t", GAZEBO_IMAGE, "-f", str(root / "scripts/sim-gazebo.Dockerfile"), str(root / "scripts")], check=True, timeout=1800)
+            world_dir = tempfile.TemporaryDirectory(prefix="sim-gazebo-world-")
+            os.chmod(world_dir.name, 0o755)
+            world_file = Path(world_dir.name) / f"{WORLD_NAME}.sdf"
+            world_file.write_text(build_route_world_sdf(gazebo_home(getattr(args, "route_json", None))), encoding="utf-8")
+            world_file.chmod(0o644)
+            stage = "building the simulator client image"
         subprocess.run(["docker", "build", "-t", image, "-f", str(root / "scripts/sim1.Dockerfile"), str(root)], check=True, timeout=300)
         stage = "starting the isolated client"
         subprocess.run(["docker", "run", "-d", "--rm", "--name", client, "--network", "none", "-v", f"{root / 'scripts'}:/work/scripts:ro", image, "sleep", "infinity"], check=True, stdout=subprocess.DEVNULL, timeout=30)
         stage = "starting PX4 in the isolated namespace"
-        subprocess.run(["docker", "run", "-dt", "--rm", "--name", px4, "--network", f"container:{client}", args.docker_image], check=True, stdout=subprocess.DEVNULL, timeout=30)
+        subprocess.run(px4_container_command(args, px4, client, world_file), check=True, stdout=subprocess.DEVNULL, timeout=30)
 
         if getattr(args, "interactive", False):
             emit_interactive("containers", {"containers": [px4, client]})
@@ -326,7 +379,7 @@ def run_isolated_docker(args: Any) -> int:
                 "--interactive",
                 "--address", args.address,
                 "--startup-timeout", str(args.startup_timeout),
-                "--motion-timeout", str(args.motion_timeout),
+                "--motion-timeout", str(motion_timeout),
                 "--alt", str(args.alt),
                 "--speed", str(args.speed),
             ]
@@ -349,9 +402,9 @@ def run_isolated_docker(args: Any) -> int:
             status = subprocess.run([
                 "docker", "exec", client, "python", "-u", "/work/scripts/sim1_run_route.py",
                 "--address", args.address, "--startup-timeout", str(args.startup_timeout),
-                "--motion-timeout", str(args.motion_timeout), "--alt", str(args.alt), "--speed", str(args.speed),
+                "--motion-timeout", str(motion_timeout), "--alt", str(args.alt), "--speed", str(args.speed),
                 "--scenario", args.scenario,
-            ], timeout=4 * args.startup_timeout + args.motion_timeout + 45).returncode
+            ], timeout=4 * args.startup_timeout + motion_timeout + 45).returncode
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         if getattr(args, "interactive", False):
             emit_interactive("error", {"code": "SIMULATOR_ERROR", "message": f"Docker failed while {stage}: {exc}"})
@@ -359,6 +412,8 @@ def run_isolated_docker(args: Any) -> int:
         raise SimulatorError(f"Docker failed while {stage}: {exc}") from exc
     finally:
         cleaned = remove_simulator_containers((px4, client))
+        if world_dir is not None:
+            world_dir.cleanup()
         if getattr(args, "interactive", False):
             emit_interactive("cleanup", {"success": cleaned, "containers": [px4, client]})
 
@@ -410,6 +465,12 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         "--docker-image",
         default="px4io/px4-sitl:latest",
         help="Docker image for local PX4 simulation (default: px4io/px4-sitl:latest).",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=("sih", "gazebo"),
+        default=os.environ.get("SIM_ENGINE", "sih"),
+        help="Docker simulator engine: PX4 SIH (default) or PX4 with Gazebo and a gimbal camera.",
     )
     parser.add_argument(
         "--alt",

@@ -30,6 +30,7 @@
     "test": "npm run build && vitest run",
     "test:web": "vitest run --config vitest.web.config.ts",
     "test:sim": "python3 -u scripts/sim1_run_route.py --docker --scenario full --address udpin://127.0.0.1:14540 --startup-timeout 45 --motion-timeout 35",
+    "test:sim:gazebo": "python3 -u scripts/sim1_run_route.py --docker --engine gazebo --scenario full --address udpin://127.0.0.1:14540 --startup-timeout 45 --motion-timeout 35",
     "test:sim:bridge": "node --experimental-strip-types scripts/walkthrough_sim_bridge.mjs",
     "test:sim:web3": "node --experimental-strip-types scripts/walkthrough_sim_web3.mjs",
     "test:e2e:sim": "playwright test --config playwright.simulation.config.ts",

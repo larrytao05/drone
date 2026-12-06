@@ -67,6 +67,19 @@ The command reports the injected blockage, the pause request, and the stop confi
 
 Use `--scenario full` to also print the fixed advisory, check continued hold for two seconds after clearance, and verify motion after the script explicitly resumes. The continued-hold check allows up to 0.75 m/s and 1 m of northward drift.
 
+### Optional Gazebo engine
+SIH stays the default. `--engine gazebo` (or `SIM_ENGINE=gazebo`) runs PX4 with Gazebo Harmonic and the `gz_x500_gimbal` model instead, in the same isolated namespace with no published ports:
+
+```bash
+npm run test:sim:gazebo
+```
+
+- The image is built from `scripts/sim-gazebo.Dockerfile` on `px4io/px4-sitl-gazebo:v1.18.0` (about 3 GB; the first build needs network access). It lowers the gimbal camera to 640x360 at 10 Hz so software rendering keeps up with real time on a machine without a GPU.
+- `scripts/sim_gazebo_world.py` generates the world for each run and mounts it read-only: a checkerboard with a block every 80 m, matching the Camera preview scenery, with no remote assets. Its origin is the first route waypoint, so PX4 takes off at the route's takeoff point.
+- Gazebo models the climb, so the motion timeout is extended by 1.5 s per metre of route altitude.
+- The web bridge uses Gazebo when the server runs with `SIMULATION_ENGINE=gazebo`.
+- The camera renders inside the container but is not shown in the browser yet.
+
 ### 2. Run Against Existing Local Simulator
 If PX4 SITL/SIH is already running locally on port 14540:
 
