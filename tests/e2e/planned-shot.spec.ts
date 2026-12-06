@@ -58,3 +58,36 @@ test('plays, scrubs, reframes, and captures the current planned shot without til
   await expect(panel).toHaveCount(0);
   await expect(map).toBeVisible();
 });
+
+test('shows a below-takeoff target in the captured frame', async ({ page }) => {
+  await openBlankEditor(page);
+  await page.getByRole('button', { name: 'Camera preview', exact: true }).click();
+  await importDraft(page, draftFixture({
+    framing: {
+      kind: 'face-target',
+      coordinate: { latitude: '37.7752', longitude: '-122.4194' },
+      height: '-10',
+    },
+  }));
+
+  const panel = page.getByRole('region', { name: 'Planned camera preview' });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    panel.getByRole('button', { name: 'Download PNG' }).click(),
+  ]);
+  const png = await readPng(download);
+  const [red, green, blue] = await page.evaluate(async (dataUrl) => {
+    const image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data);
+  }, `data:image/png;base64,${png.toString('base64')}`);
+  expect(red).toBeGreaterThan(200);
+  expect(green).toBeGreaterThan(100);
+  expect(blue).toBeLessThan(100);
+});

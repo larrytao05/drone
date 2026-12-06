@@ -10,8 +10,9 @@ or scrub the timeline; choose a rectilinear lens; and download the
 The timeline starts at the first waypoint and estimates a constant 5 m/s over
 geodesic legs. It uses calculated heading and gimbal pitch, recalculates
 target framing between waypoints, and assumes stabilized roll. The on-screen
-height is relative to takeoff and the rendering uses a synthetic zero-height
-surface; it doesn't infer the real takeoff elevation. The repeating scenery
+height is relative to takeoff. The synthetic surface sits at or below
+takeoff height to keep low targets visible; it doesn't infer the real takeoff
+elevation. The repeating scenery
 isn't real terrain, doesn't check clearance, and can shift across cells.
 No pixels or route coordinates are sent to a camera provider.
 

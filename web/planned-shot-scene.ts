@@ -17,8 +17,9 @@ import type { Framing } from '@drone/mission-planner';
 import type { ShotPose } from './planned-shot';
 
 const fixtureTime = JulianDate.fromIso8601('2026-01-01T12:00:00Z');
+const sceneryClearanceM = 15;
 
-export function createPlannedShotScene(canvas: HTMLCanvasElement, framing: Framing) {
+export function createPlannedShotScene(canvas: HTMLCanvasElement, framing: Framing, routeHeightM: number) {
   (globalThis as typeof globalThis & { CESIUM_BASE_URL: string }).CESIUM_BASE_URL = '/camera-preview-assets/';
   const scene = new Scene({ canvas });
   try {
@@ -59,6 +60,8 @@ export function createPlannedShotScene(canvas: HTMLCanvasElement, framing: Frami
       box(0, 0, -1, 24000, 24000, 2, '#284839'),
       ...sampleBlocks,
     ]);
+    const targetHeightM = framing.kind === 'face-target' ? framing.target.heightAboveTakeoffM : routeHeightM;
+    const groundHeightM = Math.min(0, Math.min(routeHeightM, targetHeightM) - sceneryClearanceM);
     if (framing.kind === 'face-target') {
       const { coordinate, heightAboveTakeoffM } = framing.target;
       const target = Cartesian3.fromDegrees(coordinate.longitudeDeg, coordinate.latitudeDeg, heightAboveTakeoffM);
@@ -82,7 +85,9 @@ export function createPlannedShotScene(canvas: HTMLCanvasElement, framing: Frami
         const key = `${latitudeCell}/${longitudeCell}`;
         if (key !== cellKey) {
           cellKey = key;
-          surface.modelMatrix = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(longitudeCell, latitudeCell, 0));
+          surface.modelMatrix = Transforms.eastNorthUpToFixedFrame(
+            Cartesian3.fromDegrees(longitudeCell, latitudeCell, groundHeightM),
+          );
         }
         frustum.fov = CesiumMath.toRadians(horizontalFovDeg);
         scene.camera.setView({

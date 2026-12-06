@@ -28,7 +28,7 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
   const [fov, setFov] = useState(70);
   const [captureError, setCaptureError] = useState(false);
   const pose = useMemo(() => timeline.sample(seconds), [timeline, seconds]);
-  const framing = route.input.framing;
+  const { framing, heightAboveTakeoffM } = route.input;
   const ready = status === 'ready';
 
   useEffect(() => {
@@ -37,7 +37,7 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
     let active = true;
     void import('./planned-shot-scene').then(({ createPlannedShotScene }) => {
       if (!active) return;
-      sceneRef.current = createPlannedShotScene(canvas, framing);
+      sceneRef.current = createPlannedShotScene(canvas, framing, heightAboveTakeoffM);
       setStatus('ready');
     }).catch(() => {
       if (active) setStatus('unavailable');
@@ -47,7 +47,7 @@ function PlannedShotPlayer({ route: initialRoute }: { route: Calculated }) {
       sceneRef.current?.destroy();
       sceneRef.current = null;
     };
-  }, [framing]);
+  }, [framing, heightAboveTakeoffM]);
 
   useEffect(() => {
     if (!ready) return;
