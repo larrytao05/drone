@@ -68,7 +68,7 @@ def desired_pointing(framing: Dict[str, Any], position: Optional[Dict[str, float
         return None
     lat = math.radians(position["lat"])
     north_m = math.radians(framing["lat"] - position["lat"]) * EARTH_RADIUS_M
-    east_m = math.radians(framing["lon"] - position["lon"]) * EARTH_RADIUS_M * math.cos(lat)
+    east_m = math.radians(wrap_deg(framing["lon"] - position["lon"])) * EARTH_RADIUS_M * math.cos(lat)
     ground_m = math.hypot(north_m, east_m)
     up_m = framing["height_m"] - position["alt_m"]
     if ground_m < 0.5 and abs(up_m) < 0.5:

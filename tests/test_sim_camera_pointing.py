@@ -89,6 +89,11 @@ class TestCameraFraming(unittest.TestCase):
         above = desired_pointing(framing, {"lat": 47.4, "lon": 8.5, "alt_m": 30.0})
         self.assertEqual(above, {"heading_deg": None, "pitch_deg": -90.0})
 
+    def test_face_target_takes_the_short_way_across_the_antimeridian(self) -> None:
+        framing = {"kind": "face-target", "lat": 0.0, "lon": -179.9995, "height_m": 0.0}
+        desired = desired_pointing(framing, {"lat": 0.0, "lon": 179.9995, "alt_m": 0.0})
+        self.assertAlmostEqual(desired["heading_deg"], 90.0, places=3)
+
     def test_controller_learns_the_gimbal_yaw_frame(self) -> None:
         controller = PointingController()
         desired = {"heading_deg": 270.0, "pitch_deg": -30.0}
