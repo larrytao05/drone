@@ -29,6 +29,7 @@ try:
     from scripts.sim1_shared import (
         MotionTimeoutError,
         SimulatorError,
+        calculate_displacement,
         cleanup_drone,
         emit_interactive,
         read_sample,
@@ -38,6 +39,7 @@ except ImportError:
     from sim1_shared import (
         MotionTimeoutError,
         SimulatorError,
+        calculate_displacement,
         cleanup_drone,
         emit_interactive,
         read_sample,
@@ -152,9 +154,10 @@ async def run_sim1_interactive(
         motion_confirmed = False
         hold_requested = False
         hold_confirmed = False
-        held_north = 0.0
         held_progress = 0.0
-        held_initial_progress = 0.0
+        hold_origin = None
+        previous_hold_position = None
+        previous_hold_sample_time = 0.0
         hold_confirmed_time = 0.0
         clearance_emitted = False
         resumed = False
@@ -221,6 +224,7 @@ async def run_sim1_interactive(
             # Read telemetry
             try:
                 pos = await read_sample(drone.telemetry.position(), 2.0)
+                position_time = time.monotonic()
                 vel = await read_sample(drone.telemetry.velocity_ned(), 2.0)
             except (asyncio.TimeoutError, StopAsyncIteration) as exc:
                 raise MotionTimeoutError("Position or velocity telemetry became unavailable.") from exc
@@ -333,9 +337,10 @@ async def run_sim1_interactive(
                         stopped_since = now
                     elif now - stopped_since >= 1.0:
                         hold_confirmed = True
-                        held_north = sample["north_progress_m"]
                         held_progress = sample["progress_m"]
-                        held_initial_progress = sample["progress_m"]
+                        hold_origin = (pos.latitude_deg, pos.longitude_deg, pos.relative_altitude_m)
+                        previous_hold_position = hold_origin
+                        previous_hold_sample_time = position_time
                         hold_confirmed_time = now
                         emit_interactive("hold_confirmed", {"hold_confirmed": True})
                         emit_interactive("phase", {"phase": "holding"})
@@ -352,22 +357,30 @@ async def run_sim1_interactive(
                     emit_interactive("event", {"label": "Telemetry confirmed continued hold for two seconds after clearance"})
 
             # Check hold integrity (no drift without resume)
-            if hold_confirmed and not resumed:
+            if hold_origin is not None and previous_hold_position is not None and not resumed:
                 if sample["progress_m"] >= block_boundary:
                     raise MotionTimeoutError(f"Simulator entered blocked segment at {sample['progress_m']:.2f} m.")
 
                 # Settle into steady-state loiter position as braking flare overshoot levels out
-                if sample["progress_m"] < held_progress:
-                    held_progress = sample["progress_m"]
-                    held_north = sample["north_progress_m"]
+                held_progress = min(held_progress, sample["progress_m"])
 
                 forward_progress_delta = sample["progress_m"] - held_progress
-                backward_drift = held_initial_progress - sample["progress_m"]
+                position = (pos.latitude_deg, pos.longitude_deg, pos.relative_altitude_m)
+                hold_drift = calculate_displacement(*hold_origin, *position)[3]
+                step_distance = calculate_displacement(*previous_hold_position, *position)[3]
+                sample_interval = position_time - previous_hold_sample_time
+                position_speed = step_distance / sample_interval if sample_interval > 0.0 else 0.0
+                previous_hold_position = position
+                previous_hold_sample_time = position_time
 
-                if speed_3d > 0.75 or forward_progress_delta > 1.0:
-                    raise MotionTimeoutError(f"Simulator moved after hold without explicit resume (speed {speed_3d:.2f} m/s).")
-                if backward_drift > 2.0:
-                    raise MotionTimeoutError(f"Simulator drifted excessively after hold ({backward_drift:.2f} m backward).")
+                if hold_drift > 2.0:
+                    raise MotionTimeoutError(f"Simulator drifted excessively after hold ({hold_drift:.2f} m from hold position).")
+                # PX4's estimated velocity can disagree with position during loiter corrections.
+                if forward_progress_delta > 1.0 or (speed_3d > 0.75 and position_speed > 0.75):
+                    raise MotionTimeoutError(
+                        f"Simulator moved after hold without explicit resume (forward progress {forward_progress_delta:.2f} m, "
+                        f"speed {speed_3d:.2f} m/s, position-derived speed {position_speed:.2f} m/s)."
+                    )
 
             # 5. Motion after explicit resume
             if resumed and not resumed_motion_confirmed:

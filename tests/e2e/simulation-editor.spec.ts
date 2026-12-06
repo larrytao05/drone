@@ -219,8 +219,6 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     const recoveredEndBtn = recoveredPanel.getByRole('button', { name: 'End simulation' });
     await expect(recoveredResumeBtn).toBeEnabled();
     await expect(recoveredEndBtn).toBeEnabled();
-    await locate(page, { latitude: 47.398043, longitude: 8.545594 });
-    await zoomToRoute(page);
 
     const resumedMarker = page.locator('[aria-label="Simulated drone position"]');
     await expect(resumedMarker).toBeVisible();
@@ -238,9 +236,13 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
       })
       .toBeGreaterThan(lonBeforeResume);
 
+    await locate(page, { latitude: 47.398193, longitude: 8.545844 });
+    await zoomToRoute(page);
+
     // Step 11: 90° turn South onto Leg 3, navigation to final waypoint WP 4, and terminal Mission Completion
     await expect(legRows.nth(2)).toContainText(/In progress · \d+%/, { timeout: 30_000 });
     await expect(legRows.nth(1)).toContainText('Completed');
+    await page.screenshot({ path: testInfo.outputPath('03-leg-3-in-progress.png') });
     await expect(recoveredPanel.getByRole('heading', { level: 2 })).toHaveText('Mission completed', {
       timeout: 50_000,
     });
@@ -248,7 +250,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     await expect(recoveredPanel.locator('dt:has-text("Active leg") + dd')).toContainText(/Final waypoint reached/i);
     await expect(recoveredEndBtn).toBeEnabled();
     await expect(legRows).toHaveText(Array.from({ length: 3 }, () => /Completed/));
-    await page.screenshot({ path: testInfo.outputPath('03-mission-completed.png') });
+    await page.screenshot({ path: testInfo.outputPath('03-mission-complete.png') });
 
     // Step 12: End simulation, verify container cleanup and enable actual draft edit
     await recoveredEndBtn.click();
