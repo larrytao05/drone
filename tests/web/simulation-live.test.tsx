@@ -4,7 +4,7 @@ import { MissionEditor } from '../../web/MissionEditor.js';
 import { writeLocalDraft } from '../../web/draft-storage.js';
 import type { MissionDraft } from '../../web/editor.js';
 import type { SimulationRouteInput, SimulationStatus } from '../../src/simulation-contract.js';
-import { resetMaplibreDouble } from './maplibre-double.js';
+import { createdMaps, deferMapLoad, resetMaplibreDouble } from './maplibre-double.js';
 import { createSimulationClient } from '../../web/simulation-client.js';
 
 afterEach(() => {
@@ -222,7 +222,57 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
     expect(panel.textContent).toContain('Starting simulation');
   });
 
-  it('recovers an active run on reload: restores phase, telemetry, events, and locks editing', async () => {
+  it.each([[3, 1], [1, 3]])('clears completion when starting a new run (%i legs to %i)', async (previousLegs, nextLegs) => {
+    const bridge = createMockBridge();
+    const points = [...validSyntheticDraft.points, {
+      id: '44444444-4444-4444-8444-444444444444',
+      coordinate: { latitude: '47.397743', longitude: '8.545594' },
+    }];
+    seedLocalDraft({ ...validSyntheticDraft, points: points.slice(0, previousLegs + 1) }, true);
+    render(<MissionEditor />);
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Route name' }).disabled).toBe(false));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start simulation' }));
+    await screen.findByRole('heading', { name: 'Starting simulation' });
+    bridge.setStatus({ phase: 'completed', seq: 10, activeLeg: { stage: 'completed' } });
+    expect(await screen.findByText('Final waypoint reached')).toBeTruthy();
+    const getLegRows = () => within(screen.getByRole('list', { name: 'Mission legs' })).getAllByRole('listitem');
+    expect(getLegRows().map((row) => row.textContent)).toEqual(
+      Array.from({ length: previousLegs }, (_, index) => `Leg ${index + 1} (WP ${index + 1} → WP ${index + 2})Completed`),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'End simulation' }));
+    await screen.findByRole('heading', { name: 'Simulation ended' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    seedLocalDraft({ ...validSyntheticDraft, points: points.slice(0, nextLegs + 1) }, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
+
+    let acknowledge!: (response: Response) => void;
+    const pendingStart = new Promise<Response>((resolve) => { acknowledge = resolve; });
+    bridge.setHandlers({ onPost: () => pendingStart });
+    fireEvent.click(screen.getByRole('button', { name: 'Start simulation' }));
+    const assertStartingLegs = () => {
+      expect(screen.getByRole('heading', { name: 'Starting simulation' })).toBeTruthy();
+      expect(screen.queryByText('Final waypoint reached')).toBeNull();
+      expect(getLegRows().map((row) => row.textContent)).toEqual(
+        Array.from({ length: nextLegs }, (_, index) => `Leg ${index + 1} (WP ${index + 1} → WP ${index + 2})Pending`),
+      );
+    };
+    assertStartingLegs();
+
+    bridge.setStatus({
+      runId: 'sim_test_live_run_2', seq: 1, phase: 'starting', fresh: false,
+      activeLeg: null, telemetry: null, cleanupCompleted: false, events: [],
+    });
+    await act(async () => acknowledge(jsonResponse({ ok: true, status: bridge.getStatus() })));
+    assertStartingLegs();
+  });
+
+  it('recovers an active run on reload: fits the route, restores telemetry and locks editing', async () => {
+    deferMapLoad();
     const bridge = createMockBridge({
       runId: 'sim_recovered_123',
       seq: 14,
@@ -271,6 +321,12 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
     expect(screen.getByRole('button', { name: 'Load' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'New' }).hasAttribute('disabled')).toBe(true);
 
+    await waitFor(() => expect(createdMaps()).toHaveLength(1));
+    const map = createdMaps()[0]!;
+    expect(map.fittedBounds).toEqual([]);
+    act(() => map.emit('load'));
+    expect(map.fittedBounds).toEqual([[[8.545594, 47.397743], [8.545994, 47.398043]]]);
+
     fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
     const panel = screen.getByRole('region', { name: 'Simulation inspector' });
     expect(panel.textContent).toContain('Holding');
@@ -294,6 +350,8 @@ describe('WEB-SIM-3 Live simulation bridge integration', () => {
         ),
       ).toBe(true);
     });
+    await within(panel).findByRole('heading', { name: 'Running' });
+    expect(map.fittedBounds).toHaveLength(1);
   });
 
   it('retains edit lock during cleanup failure on reload and keeps End available', async () => {

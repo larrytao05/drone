@@ -9,6 +9,7 @@ import { parseNumericText } from './numeric-input';
 import type { MapSourceAction, MapSourceView } from './map-source';
 import { createMapSource } from './map-source';
 import type { MapGeometry } from './map-geometry';
+import { normaliseMapCoordinate } from './map-geometry';
 import { createMapPreview } from './map-preview';
 import type { MapSimulationView } from './map-simulation';
 import { createMapSimulation } from './map-simulation';
@@ -57,10 +58,11 @@ type MissionMapProps = Readonly<{
   simulationView?: MapSimulationView | null;
   cameraFocus?: Coordinate | null;
   onCameraFocusHandled?: (focus: Coordinate) => void;
+  recoveredRoute?: MapGeometry | undefined;
   children?: ReactNode | ((context: MapChildrenContext) => ReactNode);
 }>;
 
-export function MissionMap({ geometry, sourceView, onSourceAction, simulationView, cameraFocus, onCameraFocusHandled, children }: MissionMapProps) {
+export function MissionMap({ geometry, sourceView, onSourceAction, simulationView, cameraFocus, onCameraFocusHandled, recoveredRoute, children }: MissionMapProps) {
   const container = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import('maplibre-gl').Map | null>(null);
@@ -107,6 +109,28 @@ export function MissionMap({ geometry, sourceView, onSourceAction, simulationVie
       setMoving(false);
     }
   }, [cameraFocus, onCameraFocusHandled, status]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const points = recoveredRoute?.points;
+    const first = points?.[0]?.coordinate;
+    if (status !== 'ready' || !map || !points || !first) return;
+
+    let longitude = first.longitudeDeg;
+    let west = longitude;
+    let east = longitude;
+    let south = first.latitudeDeg;
+    let north = first.latitudeDeg;
+    for (const { coordinate } of points.slice(1)) {
+      const delta = normaliseMapCoordinate({ ...coordinate, longitudeDeg: coordinate.longitudeDeg - longitude });
+      longitude += delta.longitudeDeg;
+      west = Math.min(west, longitude);
+      east = Math.max(east, longitude);
+      south = Math.min(south, coordinate.latitudeDeg);
+      north = Math.max(north, coordinate.latitudeDeg);
+    }
+    map.fitBounds([[west, south], [east, north]], { padding: 40, maxZoom: 18, duration: 0 });
+  }, [recoveredRoute, status]);
 
   useEffect(() => {
     let disposed = false;

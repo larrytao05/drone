@@ -137,8 +137,11 @@ export function MissionEditor() {
   const simulationRef = useRef(simulation);
   simulationRef.current = simulation;
   const [simValidationError, setSimValidationError] = useState<{ draft: MissionDraft; message: string } | null>(null);
+  const launchedSnapshot = useRef<RouteSnapshot | null>(null);
 
   const simActive = isSimulationEditLocked(simulation);
+  const recoveredRoute = simActive && simulation.mode === 'live' && simulation.runId
+    && simulation.snapshot !== launchedSnapshot.current ? simulation.snapshot?.geometry : undefined;
 
   useEffect(() => {
     void simClient.discover();
@@ -194,6 +197,7 @@ export function MissionEditor() {
         setSimValidationError({ draft: sess.editor.draft, message: validation.error });
         return;
       }
+      launchedSnapshot.current = snapshot;
       await simClient.start(snapshot, validation.route);
       setTab('simulation');
     } else {
@@ -550,6 +554,7 @@ export function MissionEditor() {
             <MissionMap
               cameraFocus={importFocus}
               onCameraFocusHandled={consumeImportFocus}
+              recoveredRoute={recoveredRoute}
               geometry={simActive && simulation.snapshot?.geometry ? simulation.snapshot.geometry : geometry}
               onSourceAction={(action: MapSourceAction) => dispatch(action)}
               simulationView={simulationView}

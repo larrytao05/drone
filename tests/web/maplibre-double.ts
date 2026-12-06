@@ -29,6 +29,7 @@ export class FakeMap {
   readonly options: MapOptions;
   readonly canvas = document.createElement('canvas');
   readonly disabledRotations: string[] = [];
+  readonly fittedBounds: (readonly [readonly [number, number], readonly [number, number]])[] = [];
   readonly controls: unknown[] = [];
   readonly controlPositions: string[] = [];
   readonly handlers = new globalThis.Map<string, Listener[]>();
@@ -152,6 +153,12 @@ export class FakeMap {
     this.center = options.center;
     this.emit('moveend');
     return this;
+  }
+
+  fitBounds(bounds: readonly [readonly [number, number], readonly [number, number]]) {
+    this.fittedBounds.push(bounds);
+    const [[west, south], [east, north]] = bounds;
+    return this.easeTo({ center: [(west + east) / 2, (south + north) / 2], duration: 0 });
   }
 
   remove() {

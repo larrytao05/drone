@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { importDraft, isMapTilerSatelliteTile, locate, openBlankEditor } from './editor-helpers.js';
+import { importDraft, isMapTilerSatelliteTile, openBlankEditor } from './editor-helpers.js';
 
 const liveProviders = process.env.SIMULATION_LIVE_PROVIDERS === '1';
 
@@ -207,6 +207,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
     const reloadedStatus = await page.request.get('/api/simulation').then((response) => response.json());
     expect(reloadedStatus.status?.runId).toBe(runId);
     expect(reloadedStatus.status?.route?.name).toBe(fixture.draft.name);
+    await expect(page.getByLabel('Map view')).toContainText('Center 47.3982, 8.5458');
 
     // Switch to Simulation tab and verify state recovered
     await page.getByRole('button', { name: 'Back to Simulation' }).click();
@@ -222,6 +223,7 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
 
     const resumedMarker = page.locator('[aria-label="Simulated drone position"]');
     await expect(resumedMarker).toBeVisible();
+    await expect(resumedMarker).toBeInViewport();
     const lonBeforeResume = parseFloat((await resumedMarker.getAttribute('data-longitude')) ?? '0');
     expect(lonBeforeResume).toBeGreaterThan(takeoffLon + 0.00005);
 
@@ -235,9 +237,6 @@ test('real browser-to-bridge-to-isolated-PX4 multi-leg journey: launch, 90-degre
         timeout: 15_000,
       })
       .toBeGreaterThan(lonBeforeResume);
-
-    await locate(page, { latitude: 47.398193, longitude: 8.545844 });
-    await zoomToRoute(page);
 
     // Step 11: 90° turn South onto Leg 3, navigation to final waypoint WP 4, and terminal Mission Completion
     await expect(legRows.nth(2)).toContainText(/In progress · \d+%/, { timeout: 30_000 });
