@@ -6,7 +6,7 @@ The editor supports routes with 2 to 100 waypoints. You can set a takeoff point,
 
 ## Run the editor
 
-You need Node.js 22.13 or later in the 22.x line, 24.x, or 26 or later.
+You need Node.js 22.17 or later in the 22.x line, 24.x, or 26 or later.
 
 ```sh
 npm ci
@@ -27,6 +27,11 @@ Open `http://localhost:3000`. Map imagery requires a MapTiler API key. Set `MAPT
 The app stores one route in the current browser profile. It does not autosave or sync routes between browsers or devices. Select **Load** to restore the saved route. Use **Export backup** to download a versioned JSON file, or **Import backup** to load one. A backup contains route inputs, not the review status or calculated results. Imported routes need a new review.
 
 The preview shows planned geometry. It does not check terrain, obstacles, weather, flight permissions, aircraft limits or DJI Fly's interpolated flight path. A reviewed route is not a safety assessment or an executable DJI mission.
+
+Open **Camera preview** next to the map for a first-person framing estimate. Play
+or scrub the planned route, choose a lens, and download the current frame as
+PNG. The preview uses synthetic scenery, needs WebGL 2 but no tile key, and
+does not change the route or model a real flight. See [camera preview notes](docs/CAMERA_PREVIEW.md).
 
 ## Use the mission assistant
 

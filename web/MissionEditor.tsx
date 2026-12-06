@@ -20,6 +20,7 @@ import type { RouteSnapshot, RouteSummary, SimulationAction } from './simulation
 import { Inspector } from './Inspector';
 import { ReviewDialog } from './ReviewDialog';
 import { RoutePreview } from './RoutePreview';
+import { PlannedShotPreview } from './PlannedShotPreview';
 import { MissionMap } from './MissionMap';
 import type { Coordinate } from '@drone/mission-planner';
 import { MissionChat } from './MissionChat';
@@ -132,6 +133,7 @@ export function MissionEditor() {
 
   // ---- Simulation state ----
   const [tab, setTab] = useState<EditorTab>('edit');
+  const [cameraPreviewOpen, setCameraPreviewOpen] = useState(false);
   const [simClient] = useState(() => createSimulationClient());
   const simulation = useSyncExternalStore(simClient.subscribe, simClient.getState, simClient.getState);
   const simulationRef = useRef(simulation);
@@ -142,6 +144,7 @@ export function MissionEditor() {
   const simActive = isSimulationEditLocked(simulation);
   const recoveredRoute = simActive && simulation.mode === 'live' && simulation.runId
     && simulation.snapshot !== launchedSnapshot.current ? simulation.snapshot?.geometry : undefined;
+  const canShowCameraPreview = tab === 'edit' && !simActive;
 
   useEffect(() => {
     void simClient.discover();
@@ -549,26 +552,36 @@ export function MissionEditor() {
                 {tool.label}
               </button>
             ))}
+            {canShowCameraPreview && (
+              <button type="button" className={styles.toolButton} aria-expanded={cameraPreviewOpen}
+                aria-controls={cameraPreviewOpen ? 'planned-shot-preview' : undefined}
+                onClick={() => setCameraPreviewOpen(open => !open)}>
+                {cameraPreviewOpen ? 'Hide camera preview' : 'Camera preview'}
+              </button>
+            )}
           </div>
-          <div className={styles.mapContainer}>
-            <MissionMap
-              cameraFocus={importFocus}
-              onCameraFocusHandled={consumeImportFocus}
-              recoveredRoute={recoveredRoute}
-              geometry={simActive && simulation.snapshot?.geometry ? simulation.snapshot.geometry : geometry}
-              onSourceAction={(action: MapSourceAction) => dispatch(action)}
-              simulationView={simulationView}
-              sourceView={sourceView}
-            >
-              {({ status: mapStatus }) => (tab === 'simulation' || simActive) && (
-                <SimulationOverlay
-                  draftWaypointCount={draftSummary.waypointCount}
-                  geometry={simActive && simulation.snapshot?.geometry ? simulation.snapshot.geometry : geometry}
-                  mapStatus={mapStatus}
-                  simulation={simulation}
-                />
-              )}
-            </MissionMap>
+          <div className={cameraPreviewOpen && canShowCameraPreview ? styles.mapAndCamera : styles.mapRow}>
+            <div className={styles.mapContainer}>
+              <MissionMap
+                cameraFocus={importFocus}
+                onCameraFocusHandled={consumeImportFocus}
+                recoveredRoute={recoveredRoute}
+                geometry={simActive && simulation.snapshot?.geometry ? simulation.snapshot.geometry : geometry}
+                onSourceAction={(action: MapSourceAction) => dispatch(action)}
+                simulationView={simulationView}
+                sourceView={sourceView}
+              >
+                {({ status: mapStatus }) => (tab === 'simulation' || simActive) && (
+                  <SimulationOverlay
+                    draftWaypointCount={draftSummary.waypointCount}
+                    geometry={simActive && simulation.snapshot?.geometry ? simulation.snapshot.geometry : geometry}
+                    mapStatus={mapStatus}
+                    simulation={simulation}
+                  />
+                )}
+              </MissionMap>
+            </div>
+            {cameraPreviewOpen && canShowCameraPreview && <PlannedShotPreview route={analysis.route} />}
           </div>
           <RoutePreview analysis={analysis} draft={state.draft} geometry={geometry} />
           <MissionChat
