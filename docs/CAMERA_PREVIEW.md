@@ -35,6 +35,24 @@ reload. A stale stream freezes the last frame; the preview does not predict
 motion. Use **Planned** for the scrubber, and **End simulation** to clean up.
 The camera still uses local synthetic scenery and needs no tile credentials.
 
+## Sensor video from a Gazebo simulation
+
+Start the editor with the Gazebo engine to add a **Sensor** mode beside
+Planned and Follow:
+
+```sh
+ENABLE_SIMULATION_BRIDGE=1 SIMULATION_ENGINE=gazebo DRONE_MAP_MODE=local npm run dev:web
+```
+
+Sensor shows video rendered by the simulated camera on the simulated
+aircraft, at 640 x 360 and 10 Hz. The scenery is the generated block world,
+not the real location, and the camera faces forward: the planned yaw and
+gimbal pitch are not applied yet. Video older than 1.5 s freezes on the last
+frame and is marked stale, separately from telemetry. **Download PNG** saves
+the frame on screen. Sensor is not offered on the default SIH engine, which
+has no camera. See [SIMULATION.md](SIMULATION.md) for how frames reach the
+browser.
+
 ## Before selecting tiles
 
 - [Cesium World Terrain](https://cesium.com/platform/cesium-ion/content/cesium-world-terrain/)

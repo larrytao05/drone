@@ -78,7 +78,8 @@ npm run test:sim:gazebo
 - `scripts/sim_gazebo_world.py` generates the world for each run and mounts it read-only: a checkerboard with a block every 80 m, matching the Camera preview scenery, with no remote assets. Its origin is the first route waypoint, so PX4 takes off at the route's takeoff point.
 - Gazebo models the climb, so the motion timeout is extended by 1.5 s per metre of route altitude.
 - The web bridge uses Gazebo when the server runs with `SIMULATION_ENGINE=gazebo`.
-- The camera renders inside the container but is not shown in the browser yet.
+- The bridge runs `scripts/sim_camera_feed.py` inside the PX4 container with `docker exec` and reads JPEG frames from its output, so the camera needs no published port. It keeps only the latest frame, stops the feed before removing the containers, and serves the video to loopback callers of the active run at `GET /api/simulation/camera?runId=...` as MJPEG, to at most four viewers.
+- Simulation status carries `camera` (`available`, `frameSeq`, `frameAgeMs`) on Gazebo runs. A frame older than 1.5 s is reported unavailable, independently of telemetry freshness. A feed failure is logged as an event and does not end the run.
 
 ### 2. Run Against Existing Local Simulator
 If PX4 SITL/SIH is already running locally on port 14540:

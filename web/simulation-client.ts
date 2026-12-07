@@ -155,6 +155,7 @@ export function projectStatusToState(
     tick: status.events.length,
     activeLeg: status.activeLeg ?? (!status.fresh && sameRun ? currentState.activeLeg ?? null : null),
     blockedLeg: status.blockedLeg ?? (sameRun ? currentState.blockedLeg ?? null : null),
+    camera: status.camera ?? null,
     telemetry: status.telemetry
       ? {
           lat: status.telemetry.position.lat,

@@ -5,7 +5,7 @@
  * No Python, live simulator, bridge, or external dependencies.
  */
 
-import type { SimulationLegProgress, SimulationRouteInput } from '../src/simulation-contract';
+import type { SimulationCameraStatus, SimulationLegProgress, SimulationRouteInput } from '../src/simulation-contract';
 import type { MapGeometry } from './map-geometry';
 
 // ---------------------------------------------------------------------------
@@ -52,6 +52,8 @@ export type SimulationState = Readonly<{
   holdConfirmed?: boolean;
   activeLeg?: SimulationLegProgress | null;
   blockedLeg?: SimulationLegProgress | null;
+  /** Sensor video state of a Gazebo run; null when the engine has no simulated camera. */
+  camera?: SimulationCameraStatus | null;
   telemetry?: {
     lat: number;
     lon: number;
