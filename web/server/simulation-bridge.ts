@@ -35,12 +35,16 @@ export type TeardownTimeouts = Readonly<{
   hardDeadlineMs?: number;
 }>;
 
+export type SimulationEngine = "sih" | "gazebo";
+
 export type SimulationBridgeOptions = Readonly<{
   spawnRunner?: SpawnRunner;
   repoRoot?: string;
   allowedOrigin?: string;
   now?: () => number;
   dockerMode?: boolean;
+  /** Docker simulator engine; defaults to SIMULATION_ENGINE, then PX4 SIH. */
+  engine?: SimulationEngine;
   maxRunDurationMs?: number;
   cleanupContainers?: (containers: readonly string[]) => Promise<boolean>;
   teardownTimeouts?: TeardownTimeouts;
@@ -111,6 +115,7 @@ export class SimulationBridgeSession {
   private readonly repoRoot: string;
   private readonly now: () => number;
   private readonly dockerMode: boolean;
+  private readonly engine: SimulationEngine;
   private readonly maxRunDurationMs: number;
   private readonly customCleanupContainers?: ((containers: readonly string[]) => Promise<boolean>) | undefined;
   private readonly teardownTimeouts: { termMs: number; killMs: number; hardDeadlineMs: number };
@@ -120,6 +125,7 @@ export class SimulationBridgeSession {
     this.repoRoot = options?.repoRoot ?? process.cwd();
     this.now = options?.now ?? Date.now;
     this.dockerMode = options?.spawnRunner ? (options?.dockerMode ?? true) : true;
+    this.engine = options?.engine ?? (process.env.SIMULATION_ENGINE === "gazebo" ? "gazebo" : "sih");
     this.maxRunDurationMs = options?.maxRunDurationMs ?? 600_000;
     this.customCleanupContainers = options?.cleanupContainers;
     this.teardownTimeouts = {
@@ -283,7 +289,7 @@ export class SimulationBridgeSession {
       "--max-runtime",
       String(Math.round(this.maxRunDurationMs / 1000)),
     ];
-    if (this.dockerMode) args.push("--docker");
+    if (this.dockerMode) args.push("--docker", "--engine", this.engine);
     if (route) {
       args.push("--alt", String(route.plannedAltitudeM));
       if (route.speedMs) args.push("--speed", String(route.speedMs));
