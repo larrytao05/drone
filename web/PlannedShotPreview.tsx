@@ -267,7 +267,19 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
       const canvas = document.createElement('canvas');
       canvas.width = image.naturalWidth || sensorWidth;
       canvas.height = image.naturalHeight || sensorHeight;
-      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const credit = simulation.camera?.imagery?.attribution;
+      if (credit) {
+        // Imagery providers require their credit on saved copies too.
+        context.font = '11px sans-serif';
+        const creditWidth = context.measureText(credit).width + 8;
+        context.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        context.fillRect(canvas.width - creditWidth, canvas.height - 16, creditWidth, 16);
+        context.fillStyle = '#fff';
+        context.textBaseline = 'middle';
+        context.fillText(credit, canvas.width - creditWidth + 4, canvas.height - 8);
+      }
       canvas.toBlob(blob => {
         if (!blob) {
           setCaptureError(true);
