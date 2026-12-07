@@ -146,6 +146,15 @@ describe("Simulation bridge camera feed", () => {
     expect(run.session.getSnapshot().status.telemetry?.camera).toBeUndefined();
   });
 
+  it("reports imagery scenery with its attribution once the runner loads it", async () => {
+    const run = await startRun();
+    expect(run.session.getSnapshot().status.camera?.imagery).toBeUndefined();
+    run.session.handleRunnerMessage({ type: "scenery", kind: "imagery", attribution: "\u00a9 Example" });
+    const status = run.session.getSnapshot().status;
+    expect(status.camera?.imagery).toEqual({ attribution: "\u00a9 Example" });
+    expect(simulationStatusSchema.safeParse(status).success).toBe(true);
+  });
+
   it("rejects other runs, foreign origins and excess viewers", async () => {
     const run = await startRun();
     expect((await run.handlers.camera(run.request("sim_other"))).status).toBe(404);

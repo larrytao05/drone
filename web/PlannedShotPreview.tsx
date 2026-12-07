@@ -330,7 +330,11 @@ export function PlannedShotPreview({ route, simulation }: { route: DraftAnalysis
       )}
       {sensing ? (
         <>
-          <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location. The gimbal is pointed by the planned framing.</p>
+          {simulation.camera?.imagery
+            ? <p>Video rendered by the simulated camera on the simulated aircraft, over satellite imagery of the route&apos;s location laid flat. No terrain relief, buildings or trees. The gimbal is pointed by the planned framing.{simulation.camera.imagery.attribution && ` Imagery ${simulation.camera.imagery.attribution}.`}</p>
+            : (simulation.camera?.frameSeq ?? 0) > 0
+              ? <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location. The gimbal is pointed by the planned framing.</p>
+              : <p>Video rendered by the simulated camera on the simulated aircraft. The gimbal is pointed by the planned framing.</p>}
           {active
             ? <SensorFeedPlayer key={simulation.runId} simulation={simulation} />
             : <p role="status">Start a simulation to see sensor video.</p>}

@@ -58,10 +58,18 @@ def build_route_world_sdf(
     home: Optional[Tuple[float, float]] = None,
     target_enu_m: Optional[Sequence[float]] = None,
     boxes: Optional[Iterable[Box]] = None,
+    imagery_visuals: Optional[Sequence[str]] = None,
 ) -> str:
-    """Return the world SDF with its origin at home (latitude, longitude in degrees)."""
+    """Return the world SDF with its origin at home (latitude, longitude in degrees).
+
+    imagery_visuals (see sim_gazebo_scenery.tile_visual) replace the checkerboard and blocks.
+    """
     latitude_deg, longitude_deg = home if home is not None else DEFAULT_HOME
-    visuals = "\n        ".join(_visual(box) for box in (boxes if boxes is not None else scenery_boxes(target_enu_m)))
+    if imagery_visuals is not None and boxes is None:
+        boxes = [box for box in scenery_boxes(target_enu_m) if box[0] == "target"]
+    visuals = "\n        ".join(
+        [*(imagery_visuals or ()), *(_visual(box) for box in (boxes if boxes is not None else scenery_boxes(target_enu_m)))]
+    )
     ground = _rgb("#284839")
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <sdf version="1.9">
