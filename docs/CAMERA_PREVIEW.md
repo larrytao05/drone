@@ -46,8 +46,10 @@ ENABLE_SIMULATION_BRIDGE=1 SIMULATION_ENGINE=gazebo DRONE_MAP_MODE=local npm run
 
 Sensor shows video rendered by the simulated camera on the simulated
 aircraft, at 640 x 360 and 10 Hz. The scenery is the generated block world,
-not the real location, and the camera faces forward: the planned yaw and
-gimbal pitch are not applied yet. Video older than 1.5 s freezes on the last
+not the real location. The gimbal is pointed by the route's framing: a fixed
+framing holds its compass heading and pitch, and a face-target framing keeps
+the camera on the target. The heading and pitch the simulator measures are
+shown above the video; they are what the camera did, not the plan. Video older than 1.5 s freezes on the last
 frame and is marked stale, separately from telemetry. **Download PNG** saves
 the frame on screen. Sensor is not offered on the default SIH engine, which
 has no camera. See [SIMULATION.md](SIMULATION.md) for how frames reach the

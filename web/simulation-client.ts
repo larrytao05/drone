@@ -165,6 +165,7 @@ export function projectStatusToState(
           speedMs: status.telemetry.velocity.speedMs,
           timestamp: status.telemetry.timestamp,
           sampleAgeMs: status.telemetry.sampleAgeMs,
+          ...(status.telemetry.camera ? { camera: status.telemetry.camera } : {}),
         }
       : (!status.fresh && sameRun ? currentState.telemetry ?? null : null),
     events: status.events.map((e) => ({

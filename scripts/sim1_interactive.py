@@ -26,6 +26,11 @@ for _p in (str(_repo_root), str(_script_dir)):
         sys.path.insert(0, _p)
 
 try:
+    from scripts.sim_camera_pointing import run_camera_pointing
+except ImportError:
+    from sim_camera_pointing import run_camera_pointing
+
+try:
     from scripts.sim1_shared import (
         MotionTimeoutError,
         SimulatorError,
@@ -59,6 +64,7 @@ async def run_sim1_interactive(
     block_leg: Optional[int] = None,
     hold_trigger: float = 5.0,
     block_boundary: float = 20.0,
+    camera_framing: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """
     Run an interactive SIM-1 session over stdin/stdout JSON-lines.
@@ -97,6 +103,9 @@ async def run_sim1_interactive(
 
     drone = None
     progress_task = None
+    camera_task = None
+    camera_latest: Dict[str, float] = {}
+    camera_position: Dict[str, float] = {}
     try:
         drone, initial_pos, items, detector = await sim1_startup(
             address=address,
@@ -106,6 +115,11 @@ async def run_sim1_interactive(
             event_callback=lambda label: emit_interactive("event", {"label": label}),
             custom_waypoints=custom_waypoints,
         )
+
+        camera_task = asyncio.create_task(run_camera_pointing(
+            drone, camera_framing, camera_latest, lambda: camera_position or None,
+            lambda label: emit_interactive("event", {"label": label}),
+        ))
 
         # Target leg for blockage: default to 1 (second leg, connecting WP 2 -> WP 3) if multi-leg, else 0
         if block_leg is not None:
@@ -279,6 +293,7 @@ async def run_sim1_interactive(
                     emit_interactive("event", {"label": "Mission completed: reached final waypoint"})
                     emit_interactive("phase", {"phase": "completed"})
 
+            camera_position.update(lat=pos.latitude_deg, lon=pos.longitude_deg, alt_m=pos.relative_altitude_m)
             telemetry_payload = {
                 "timestamp": iso_now,
                 "lat": pos.latitude_deg,
@@ -293,6 +308,9 @@ async def run_sim1_interactive(
             }
             if "active_leg" in sample:
                 telemetry_payload["active_leg"] = sample["active_leg"]
+            if camera_latest:
+                telemetry_payload["camera_heading_deg"] = camera_latest["heading_deg"]
+                telemetry_payload["camera_pitch_deg"] = camera_latest["pitch_deg"]
 
             emit_interactive("telemetry", telemetry_payload)
 
@@ -401,4 +419,6 @@ async def run_sim1_interactive(
     finally:
         if progress_task and not progress_task.done():
             progress_task.cancel()
+        if camera_task and not camera_task.done():
+            camera_task.cancel()
         await cleanup_drone(drone)
