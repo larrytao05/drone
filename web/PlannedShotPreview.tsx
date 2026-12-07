@@ -267,7 +267,19 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
       const canvas = document.createElement('canvas');
       canvas.width = image.naturalWidth || sensorWidth;
       canvas.height = image.naturalHeight || sensorHeight;
-      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const credit = simulation.camera?.imagery?.attribution;
+      if (credit) {
+        // Imagery providers require their credit on saved copies too.
+        context.font = '11px sans-serif';
+        const creditWidth = context.measureText(credit).width + 8;
+        context.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        context.fillRect(canvas.width - creditWidth, canvas.height - 16, creditWidth, 16);
+        context.fillStyle = '#fff';
+        context.textBaseline = 'middle';
+        context.fillText(credit, canvas.width - creditWidth + 4, canvas.height - 8);
+      }
       canvas.toBlob(blob => {
         if (!blob) {
           setCaptureError(true);
@@ -298,6 +310,9 @@ function SensorFeedPlayer({ simulation }: { simulation: SimulationState }) {
       </div>
       {captureError && <p role="alert">Could not export the frame.</p>}
       <p className={styles.readout}>{formatLegDisplay(simulation.activeLeg)} · {simulation.fresh && simulation.telemetry ? `${simulation.telemetry.speedMs.toFixed(1)} m/s` : 'Speed unavailable'}</p>
+      <p className={styles.readout}>{simulation.fresh && simulation.telemetry?.camera
+        ? `Measured heading ${simulation.telemetry.camera.headingDeg.toFixed(0)}° · pitch ${simulation.telemetry.camera.pitchDeg.toFixed(0)}°`
+        : 'Camera pointing unavailable'}</p>
       <p className={styles.readout}>{sensorWidth} × {sensorHeight} · 10 Hz · 16:9</p>
     </>
   );
@@ -327,7 +342,11 @@ export function PlannedShotPreview({ route, simulation }: { route: DraftAnalysis
       )}
       {sensing ? (
         <>
-          <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location; the camera is not yet pointed by the framing.</p>
+          {simulation.camera?.imagery
+            ? <p>Video rendered by the simulated camera on the simulated aircraft, over satellite imagery of the route&apos;s location laid flat. No terrain relief, buildings or trees. The gimbal is pointed by the planned framing.{simulation.camera.imagery.attribution && ` Imagery ${simulation.camera.imagery.attribution}.`}</p>
+            : (simulation.camera?.frameSeq ?? 0) > 0
+              ? <p>Video rendered by the simulated camera on the simulated aircraft, over generated block scenery. Not the real location. The gimbal is pointed by the planned framing.</p>
+              : <p>Video rendered by the simulated camera on the simulated aircraft. The gimbal is pointed by the planned framing.</p>}
           {active
             ? <SensorFeedPlayer key={simulation.runId} simulation={simulation} />
             : <p role="status">Start a simulation to see sensor video.</p>}

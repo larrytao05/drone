@@ -34,6 +34,11 @@ export const simulationTelemetrySchema = z.strictObject({
   sampleAgeMs: z.number().int().nonnegative(),
   position: telemetryPositionSchema,
   velocity: telemetryVelocitySchema,
+  /** Where the simulated gimbal camera points, measured; absent without a gimbal. */
+  camera: z.strictObject({
+    headingDeg: z.number().finite().min(0).lt(360),
+    pitchDeg: z.number().finite().min(-90).max(90),
+  }).optional(),
 });
 export type SimulationTelemetry = z.infer<typeof simulationTelemetrySchema>;
 
@@ -123,6 +128,8 @@ export const simulationCameraStatusSchema = z.strictObject({
   available: z.boolean(),
   frameSeq: z.number().int().nonnegative(),
   frameAgeMs: z.number().finite().nonnegative().nullable(),
+  /** Present when the world shows satellite imagery of the route's location instead of blocks. */
+  imagery: z.strictObject({ attribution: z.string().max(200) }).optional(),
 });
 export type SimulationCameraStatus = z.infer<typeof simulationCameraStatusSchema>;
 

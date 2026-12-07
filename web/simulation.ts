@@ -62,6 +62,8 @@ export type SimulationState = Readonly<{
     northProgressM: number;
     timestamp: string;
     sampleAgeMs: number;
+    /** Measured pointing of the simulated gimbal camera, when the engine has one. */
+    camera?: { headingDeg: number; pitchDeg: number };
   } | null;
   error?: {
     code: string;

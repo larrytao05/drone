@@ -71,7 +71,9 @@ try:
         validate_safe_address,
     )
     from scripts.sim1_interactive import run_sim1_interactive
-    from scripts.sim_gazebo_world import WORLD_NAME, build_route_world_sdf
+    from scripts.sim_gazebo_world import DEFAULT_HOME, WORLD_NAME, build_route_world_sdf
+    from scripts.sim_gazebo_scenery import CONTAINER_SCENERY_DIR, SceneryError, fetch_tiles, plan_tiles, scenery_source, tile_visual
+    from scripts.sim_camera_pointing import parse_camera_framing
 except ImportError:
     from sim1_shared import (
         ALLOWED_ADDRESS_PATTERN,
@@ -97,7 +99,9 @@ except ImportError:
         validate_safe_address,
     )
     from sim1_interactive import run_sim1_interactive
-    from sim_gazebo_world import WORLD_NAME, build_route_world_sdf
+    from sim_gazebo_world import DEFAULT_HOME, WORLD_NAME, build_route_world_sdf
+    from sim_gazebo_scenery import CONTAINER_SCENERY_DIR, SceneryError, fetch_tiles, plan_tiles, scenery_source, tile_visual
+    from sim_camera_pointing import parse_camera_framing
 
 
 async def verify_blocked_hold(drone: Any, origin: Any, initial_progress: float) -> float:
@@ -320,14 +324,55 @@ def gazebo_home(route_json: Optional[str]) -> Optional[tuple[float, float]]:
     return lat, lon
 
 
-def px4_container_command(args: Any, px4: str, client: str, world_file: Optional[Path] = None) -> List[str]:
+def px4_container_command(
+    args: Any, px4: str, client: str, world_file: Optional[Path] = None, scenery_dir: Optional[Path] = None
+) -> List[str]:
     """Build the docker run command for the PX4 container; it joins the client's isolated namespace."""
     cmd = ["docker", "run", "-dt", "--rm", "--name", px4, "--network", f"container:{client}"]
     if getattr(args, "engine", "sih") != "gazebo":
         return cmd + [args.docker_image]
     if world_file is None:
         raise SimulatorError("The Gazebo engine requires a generated world file.")
-    return cmd + ["-v", f"{world_file}:{GAZEBO_WORLDS_DIR}/{WORLD_NAME}.sdf:ro", "-e", f"PX4_GZ_WORLD={WORLD_NAME}", GAZEBO_IMAGE]
+    cmd += ["-v", f"{world_file}:{GAZEBO_WORLDS_DIR}/{WORLD_NAME}.sdf:ro"]
+    if scenery_dir is not None:
+        cmd += ["-v", f"{scenery_dir}:{CONTAINER_SCENERY_DIR}:ro"]
+    return cmd + ["-e", f"PX4_GZ_WORLD={WORLD_NAME}", GAZEBO_IMAGE]
+
+
+def write_gazebo_world(args: Any, directory: Path) -> tuple[Path, Optional[Path]]:
+    """Write the world file into directory; return it and the imagery directory when real scenery loaded.
+
+    Real scenery (--scenery real) is fetched here, on the host, before any container starts.
+    A failure falls back to the block world and is reported, never ending the run.
+    """
+    home = gazebo_home(getattr(args, "route_json", None))
+    interactive = getattr(args, "interactive", False)
+    imagery: Optional[List[str]] = None
+    scenery_dir: Optional[Path] = None
+    if getattr(args, "scenery", "blocks") == "real":
+        try:
+            source = scenery_source()
+            tiles = plan_tiles(home if home is not None else DEFAULT_HOME, source.zoom)
+            scenery_dir = directory / "scenery"
+            scenery_dir.mkdir(mode=0o755)
+            fetch_tiles(source, tiles, scenery_dir)
+            imagery = [tile_visual(tile) for tile in tiles]
+            if interactive:
+                emit_interactive("scenery", {"kind": "imagery", "attribution": source.attribution})
+                emit_interactive("event", {"label": "Real scenery loaded"})
+            else:
+                print(f"[SCENERY] Loaded {len(tiles)} imagery tiles at zoom {tiles[0].z}.")
+        except SceneryError as exc:
+            scenery_dir = None
+            label = f"Real scenery unavailable, using the block world: {exc}"
+            if interactive:
+                emit_interactive("event", {"label": label})
+            else:
+                print(f"[SCENERY] {label}")
+    world_file = directory / f"{WORLD_NAME}.sdf"
+    world_file.write_text(build_route_world_sdf(home, imagery_visuals=imagery), encoding="utf-8")
+    world_file.chmod(0o644)
+    return world_file, scenery_dir
 
 
 def run_isolated_docker(args: Any) -> int:
@@ -355,21 +400,21 @@ def run_isolated_docker(args: Any) -> int:
     motion_timeout = effective_motion_timeout(args)
     world_dir: Optional[tempfile.TemporaryDirectory[str]] = None
     world_file: Optional[Path] = None
+    scenery_dir: Optional[Path] = None
     try:
         if gazebo:
             stage = "building the Gazebo simulator image"
             subprocess.run(["docker", "build", "-t", GAZEBO_IMAGE, "-f", str(root / "scripts/sim-gazebo.Dockerfile"), str(root / "scripts")], check=True, timeout=1800)
             world_dir = tempfile.TemporaryDirectory(prefix="sim-gazebo-world-")
             os.chmod(world_dir.name, 0o755)
-            world_file = Path(world_dir.name) / f"{WORLD_NAME}.sdf"
-            world_file.write_text(build_route_world_sdf(gazebo_home(getattr(args, "route_json", None))), encoding="utf-8")
-            world_file.chmod(0o644)
+            stage = "preparing the Gazebo world"
+            world_file, scenery_dir = write_gazebo_world(args, Path(world_dir.name))
             stage = "building the simulator client image"
         subprocess.run(["docker", "build", "-t", image, "-f", str(root / "scripts/sim1.Dockerfile"), str(root)], check=True, timeout=300)
         stage = "starting the isolated client"
         subprocess.run(["docker", "run", "-d", "--rm", "--name", client, "--network", "none", "-v", f"{root / 'scripts'}:/work/scripts:ro", image, "sleep", "infinity"], check=True, stdout=subprocess.DEVNULL, timeout=30)
         stage = "starting PX4 in the isolated namespace"
-        subprocess.run(px4_container_command(args, px4, client, world_file), check=True, stdout=subprocess.DEVNULL, timeout=30)
+        subprocess.run(px4_container_command(args, px4, client, world_file, scenery_dir), check=True, stdout=subprocess.DEVNULL, timeout=30)
 
         if getattr(args, "interactive", False):
             emit_interactive("containers", {"containers": [px4, client]})
@@ -389,6 +434,10 @@ def run_isolated_docker(args: Any) -> int:
                 cmd.extend(["--max-runtime", str(args.max_runtime)])
             if getattr(args, "route_json", None):
                 cmd.extend(["--route-json", args.route_json])
+            if getattr(args, "camera_framing", None):
+                cmd.extend(["--camera-framing", args.camera_framing])
+                if os.environ.get("SIM_CAMERA_DEBUG"):
+                    cmd[2:2] = ["-e", "SIM_CAMERA_DEBUG=1"]
             if getattr(args, "block_leg", None) is not None:
                 cmd.extend(["--block-leg", str(args.block_leg)])
             if getattr(args, "hold_trigger", None) is not None:
@@ -473,6 +522,12 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Docker simulator engine: PX4 SIH (default) or PX4 with Gazebo and a gimbal camera.",
     )
     parser.add_argument(
+        "--scenery",
+        choices=("blocks", "real"),
+        default=os.environ.get("SIM_SCENERY", "blocks"),
+        help="Gazebo scenery: generated blocks (default) or satellite imagery of the route's location.",
+    )
+    parser.add_argument(
         "--alt",
         type=float,
         default=10.0,
@@ -500,6 +555,11 @@ def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
         "--route-json",
         default=None,
         help="Optional JSON string of route waypoints to execute.",
+    )
+    parser.add_argument(
+        "--camera-framing",
+        default=None,
+        help="Optional JSON camera framing (fixed heading and pitch, or a target to face) for a simulator with a gimbal.",
     )
     parser.add_argument(
         "--block-leg",
@@ -555,6 +615,10 @@ def main() -> int:
                     custom_waypoints = json.loads(args.route_json)
                 except Exception as exc:
                     return handle_error("INVALID_REQUEST", f"Failed to parse --route-json: {exc}", 1)
+            try:
+                camera_framing = parse_camera_framing(args.camera_framing)
+            except ValueError as exc:
+                return handle_error("INVALID_REQUEST", str(exc), 1)
 
             success = asyncio.run(
                 run_sim1_interactive(
@@ -569,6 +633,7 @@ def main() -> int:
                     block_leg=args.block_leg,
                     hold_trigger=args.hold_trigger,
                     block_boundary=args.block_boundary,
+                    camera_framing=camera_framing,
                 )
             )
             return 0 if success else 1
