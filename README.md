@@ -4,6 +4,9 @@ This project combines a browser-based route editor with a deterministic TypeScri
 
 The editor supports routes with 2 to 100 waypoints. You can set a takeoff point, choose fixed or target-facing camera framing, edit and reorder waypoints, and preview the calculated route. The planner library also calculates orbit geometry, but the browser editor currently supports routes only.
 
+The [project wiki](docs/wiki/Home.md) covers local setup, the editor and planner,
+the mission assistant, simulation, and how to verify changes.
+
 ## Run the editor
 
 You need Node.js 22.17 or later in the 22.x line, 24.x, or 26 or later.
